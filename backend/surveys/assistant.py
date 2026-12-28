@@ -107,7 +107,7 @@ ON_DEVICE = """You are on the public site. Here everything runs in the visitor's
 - Videos can be up to 30 minutes and 2,000 MB. There is no limit on how many. Short clips, up to a few minutes, are best. MP4 always works; some other formats do not.
 - Best footage: daylight, camera pointing forward, moving steadily, road clearly in view, not too much of the vehicle in the picture.
 - Surveys are kept in this browser on this device. Clearing the browser's data removes them, and they do not show up on other devices.
-- A 20 second clip takes about half a minute on a good laptop and longer on a phone.
+- The first scan of a 20 second clip takes about a minute on a good laptop, with the detector's download. Phones and older computers take longer; how much was not measured.
 - "Download video" makes the marked video in the browser, so it takes a moment.
 - Pages: the opening page, "Your surveys", a survey, and the sample road. Nothing else.
 """
