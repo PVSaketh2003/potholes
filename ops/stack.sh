@@ -66,14 +66,22 @@ case "${1:-up}" in
   restart) shift; ctl restart "$@" ;;
   mail) # asks for the Gmail app password, checks that Gmail accepts it, saves it in .env and restarts the web servers
     set -a; source "$ROOT/.env"; set +a
-    read -rp "Gmail address that sends the codes [${EMAIL_HOST_USER:-}]: " address; address="${address:-${EMAIL_HOST_USER:-}}"
+    address="${MAIL_ADDRESS:-}"
+    [ -n "$address" ] || { read -rp "Gmail address that sends the codes [${EMAIL_HOST_USER:-}]: " address; address="${address:-${EMAIL_HOST_USER:-}}"; }
     read -rsp "App password for it (stays hidden while you type): " password; echo
     MAIL_USER="$address" MAIL_PASSWORD="${password// /}" "$PY/python" "$ROOT/ops/mail.py" "$ROOT/.env"
     restart_web
     echo "Done. Sign-in codes now go out from $address." ;;
   online) # turns on sign-in codes and the road guide on the public Vercel site, with the mail password and Gemini key saved on this Mac
     set -a; source "$ROOT/.env"; set +a
-    if [ -z "${EMAIL_HOST_PASSWORD:-}" ]; then "$0" mail; set -a; source "$ROOT/.env"; set +a; fi
+    if [ -z "${EMAIL_HOST_PASSWORD:-}" ]; then
+      echo "Codes will be sent from ${EMAIL_HOST_USER:-your Gmail address}. Google gives you a 16-letter app password for this:"
+      echo "  1. Sign in to that account on the page that opens (it needs 2-Step Verification)."
+      echo "  2. Name it Potholes, choose Create, and copy the 16 letters."
+      open "https://myaccount.google.com/apppasswords" || true
+      until MAIL_ADDRESS="${EMAIL_HOST_USER:-}" "$0" mail; do echo "Try again, or press Control-C to stop."; done
+      set -a; source "$ROOT/.env"; set +a
+    fi
     [ -n "${EMAIL_HOST_PASSWORD:-}" ] || { echo "No mail password was saved, so nothing was changed." >&2; exit 1; }
     cd "$ROOT"; vercel() { npx --yes vercel "$@"; }
     put() { printf %s "$2" | vercel env add "$1" production --sensitive --force >/dev/null 2>&1 || { echo "Vercel did not accept $1. Run 'npx vercel login', then try again." >&2; exit 1; }; echo "Saved $1 in Vercel."; }
