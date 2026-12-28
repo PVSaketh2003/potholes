@@ -1,7 +1,7 @@
 from django.urls import path
 
 from core import views as core
-from surveys import views as surveys
+from surveys import assistant, views as surveys
 
 urlpatterns = [
     path("healthz", core.healthz),
@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/login", core.login),
     path("api/logout", core.logout),
     path("api/ws-ticket", core.ws_ticket),
+    path("api/caption", assistant.caption),
     path("api/users", core.users),
     path("api/users/<int:pk>", core.user_detail),
     path("api/ops", core.ops),

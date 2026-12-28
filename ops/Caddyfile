@@ -32,12 +32,19 @@
 			method POST
 			path /api/surveys
 		}
-		@other not {
-			method POST
-			path /api/surveys
+		@caption path /api/caption
+		@other {
+			not {
+				method POST
+				path /api/surveys
+			}
+			not path /api/caption
 		}
 		request_body @upload {
 			max_size 520MB
+		}
+		request_body @caption {
+			max_size 3MB
 		}
 		request_body @other {
 			max_size 100KB

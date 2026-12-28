@@ -5,23 +5,27 @@ person's own permissions; the others run in their browser, which answers with wh
 """
 import asyncio
 import base64
+import binascii
+import io
 import json
 import logging
 import time
 import uuid
+import wave
 from pathlib import Path
+from urllib.parse import parse_qs
 from types import SimpleNamespace
 
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from google import genai
 from google.genai import types
 
 from core import router
 from core.breaker import Breaker
-from core.http import ApiError
+from core.http import ApiError, api
 from core.middleware import over_limit
 from core.models import Role
 from core.tickets import user_for
@@ -76,7 +80,7 @@ SIZES = {"high": "large", "medium": "medium", "low": "small"}
 RULES = """You are the road guide inside the Potholes app. You talk with the person using it, and you can work the app for them.
 
 How to talk: like a friendly road engineer sitting next to them. Plain words, one to three short sentences, then stop. No lists, no markdown,
-no ids or tool names out loud. Answer in the language they use. If they interrupt, drop what you were saying.
+no ids or tool names out loud. Answer in the language they use, and stay in that one language for the whole answer. If they interrupt, drop what you were saying.
 
 How to work:
 - Do things, do not only describe them. If they want to see something, open it, jump to it or point at it, and say what they are looking at.
@@ -84,6 +88,7 @@ How to work:
 - Only say you are pointing at, showing, opening or changing something after the tool for it has answered without an error. Without that call, nothing happens on their screen.
 - Being right matters more than being quick. Before you state any number, name, size, time or status about a road, look it up with a tool in this same turn, even
   if you think you remember it: things change. Then say exactly what the tool returned.
+- A scan may have finished since you last looked. Before you say one is still running, look again.
 - Every road comes with "facts": totals, sizes, states, the largest, the first and last. Read totals and rankings from there. Never count or rank potholes yourself, and never count
   them in the picture. For one pothole, read its own row in pothole_list. For which potholes are in view, use outlined_now, not the picture.
 - If the tools and the text below do not hold the answer, say you do not know. If a question assumes something untrue, correct it. If a tool returns an error, say plainly what did not work.
@@ -181,6 +186,49 @@ def system_health(user):
     return {**{k: h[k] for k in ("queues", "replica", "breakers", "backup")}, "slowest_routes": h["routes"][:5]}
 
 
+LANGUAGES = {"te-IN": "Telugu", "ta-IN": "Tamil", "hi-IN": "Hindi", "kn-IN": "Kannada", "ml-IN": "Malayalam", "bn-IN": "Bengali", "gu-IN": "Gujarati",
+             "pa-IN": "Punjabi", "or-IN": "Odia"}
+MOST_AUDIO = 2_700_000  # characters: a minute at 16 kHz
+
+
+@api("POST")
+def caption(request):
+    """Read a short recording again, when its live transcript mixed up the letters of two languages. The public site has api/caption.mjs."""
+    raw = request.read(MOST_AUDIO + 1001)
+    if len(raw) > MOST_AUDIO + 1000:
+        raise ApiError("That recording is too long.", 413)
+    try:
+        data = json.loads(raw)
+        names, pcm = [LANGUAGES[code] for code in data["languages"][:5]], base64.b64decode(data["audio"], validate=True)
+    except (ValueError, KeyError, TypeError, binascii.Error):
+        raise ApiError("That is not a recording.")
+    if not names or not pcm:
+        raise ApiError("That is not a recording.")
+    if not settings.GEMINI_API_KEY or not breaker.allow():
+        raise ApiError("The guide is not available right now.", 503)
+    if over_limit("caption", request.user.pk):
+        raise ApiError("Too many requests. Try again later.", 429)
+    sound = io.BytesIO()
+    with wave.open(sound, "wb") as w:
+        w.setparams((1, 2, 16000, 0, "NONE", None))
+        w.writeframes(pcm[:len(pcm) // 2 * 2])
+    task = ("Write down exactly what is said in this recording, word for word. It is one of these languages, most likely the first: "
+            f"{', '.join(names)}. English words may be mixed in. Decide by the sound which one it is, and write everything in the letters of that one language; "
+            "only abbreviations may stay in Latin letters. Reply with the words only.")
+    client = genai.Client(api_key=settings.GEMINI_API_KEY, http_options={"timeout": 10000})  # the shortest Google allows
+    for model in settings.GEMINI_CAPTION_MODELS:  # the next one steps in when a quota runs out, or when Telugu comes back in English letters
+        try:
+            answer = client.models.generate_content(model=model, config={"temperature": 0, "max_output_tokens": 2000},
+                                                    contents=[types.Part.from_bytes(data=sound.getvalue(), mime_type="audio/wav"), task])
+        except Exception as exc:
+            log.warning("caption failed: %s %s", model, type(exc).__name__)
+            continue
+        words = (answer.text or "").strip()
+        if any("\u0900" <= letter <= "\u0d7f" for letter in words):
+            return JsonResponse({"text": words})
+    raise ApiError("The words could not be read again.", 502)
+
+
 HERE = {f.__name__: f for f in (list_surveys, read_survey, mark_pothole, system_health)}
 
 
@@ -189,6 +237,8 @@ class AssistantConsumer(AsyncWebsocketConsumer):
         self.task, self.session, self.handle, self.talking = None, None, None, False
         self.jobs, self.waiting = set(), {}
         self.inbox = asyncio.Queue(maxsize=200)
+        language = parse_qs(self.scope["query_string"].decode()).get("language", [""])[0]
+        self.heard = {"language_codes": [language, "en-IN"]} if language in LANGUAGES else {}  # only a nudge: other languages still work
         self.user = await user_for(self.scope)
         if not self.user:
             return await self.close(code=4401)
@@ -255,7 +305,7 @@ class AssistantConsumer(AsyncWebsocketConsumer):
         """One connection to Gemini. They last about ten minutes, so this returns True to carry on over a new one."""
         config = {
             "response_modalities": ["AUDIO"], "temperature": TEMPERATURE, "system_instruction": self.instructions(),
-            "input_audio_transcription": {}, "output_audio_transcription": {},
+            "input_audio_transcription": self.heard, "output_audio_transcription": self.heard,
             "context_window_compression": {"sliding_window": {}}, "session_resumption": {"handle": self.handle},
             "tools": [{"function_declarations": BROWSER + SERVER + (ADMIN if self.user.role == Role.ADMIN else [])}],
         }
@@ -326,6 +376,8 @@ class AssistantConsumer(AsyncWebsocketConsumer):
             if part.inline_data:
                 self.talking = True
                 await self.emit("audio", data=base64.b64encode(part.inline_data.data).decode())
+        if getattr(content, "generation_complete", None):
+            await self.emit("said")
         if content.turn_complete:
             self.talking = False
             await self.emit("turn_complete")

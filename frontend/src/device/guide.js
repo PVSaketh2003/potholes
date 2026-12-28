@@ -27,8 +27,8 @@ const here = {
   },
 }
 
-export async function talk() {
-  const { pass, model } = await ask({ method: 'POST' }), ws = new WebSocket(URL_ + encodeURIComponent(pass)), waiting = new Map()
+export async function talk(language) {
+  const { pass, model } = await ask({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language }) }), ws = new WebSocket(URL_ + encodeURIComponent(pass)), waiting = new Map()
   const line = { readyState: 0, close() { line.readyState = 3; ws.close() } }
   const out = (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)) }, tell = (type, data) => line.onmessage?.({ data: JSON.stringify({ type, ...data }) })
   let ready = false, early = []
@@ -58,6 +58,7 @@ export async function talk() {
     if (c?.inputTranscription?.text) tell('transcript', { role: 'you', text: c.inputTranscription.text })
     if (c?.outputTranscription?.text) tell('transcript', { role: 'guide', text: c.outputTranscription.text })
     for (const p of c?.modelTurn?.parts || []) if (p.inlineData) tell('audio', { data: p.inlineData.data })
+    if (c?.generationComplete) tell('said')
     if (c?.turnComplete) tell('turn_complete')
     if (m.toolCall) {
       const functionResponses = []

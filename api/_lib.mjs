@@ -64,9 +64,10 @@ export const endpoint = (methods, work) => async (req, res) => {
     say(500, { error: 'Something went wrong. Try again.' })
   }
 }
-export async function body(req) {
+export const LANGUAGES = new Map(Object.entries({ 'te-IN': 'Telugu', 'ta-IN': 'Tamil', 'hi-IN': 'Hindi', 'kn-IN': 'Kannada', 'ml-IN': 'Malayalam', 'bn-IN': 'Bengali', 'gu-IN': 'Gujarati', 'pa-IN': 'Punjabi', 'or-IN': 'Odia' }))
+export async function body(req, most = 4096) {
   if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new Refuse(415, 'Send JSON.')
-  if (Number(req.headers['content-length'] || 0) > 4096) throw new Refuse(413, 'That is too much data.')
+  if (Number(req.headers['content-length'] || 0) > most) throw new Refuse(413, 'That is too much data.')
   let data
   try { data = req.body } catch { throw new Refuse(400, 'That is not valid JSON.') } // Vercel parses it when first read
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Refuse(400, 'That is not valid JSON.')

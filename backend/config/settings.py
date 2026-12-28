@@ -127,6 +127,7 @@ RATE_LIMITS = {
     "code": (6, 3600),  # emails to one address
     "mail": (int(env("MAIL_PER_DAY", "400")), 86400),  # Gmail stops an account at about 500 a day
     "assistant": (30, 3600),
+    "caption": (90, 3600),
     "ticket": (60, 60),  # live connections opened by one person
     "upload": (int(env("RATE_LIMIT_UPLOAD", "10")), 3600),
 }
@@ -155,6 +156,7 @@ OBJECT_MODEL_PATH = env("OBJECT_MODEL_PATH", str(ROOT / "yolo26s.pt"))  # knows 
 SAMPLE_VIDEO = env("SAMPLE_VIDEO", str(ROOT / "frontend/public/demo/video.mp4"))
 GEMINI_API_KEY = env("GEMINI_API_KEY", "")  # server only: never sent to the browser
 GEMINI_LIVE_MODEL = env("GEMINI_LIVE_MODEL", "gemini-4-live")
+GEMINI_CAPTION_MODELS = env("GEMINI_CAPTION_MODELS", "gemini-3.5-transcribe,gemini-transcribe-1,gemini-3.1-flash-lite").split(",")
 
 # --- One JSON object per log line, each carrying the request and trace id ---
 LOGGING = {

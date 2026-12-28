@@ -18,7 +18,7 @@ export async function getSession() {
   if (s.user) { const d = await import('./device/api.js'); await d.enter(s.user); device = d }
   return s
 }
-const ACCOUNT = /^\/(session|code|verify|login|logout)$/ // always answered by the site itself
+const ACCOUNT = /^\/(session|code|verify|login|logout|caption)$/ // always answered by the site itself
 
 const csrf = () => document.cookie.match(/(?:^|; )(?:__Host-)?csrftoken=([^;]+)/)?.[1] || ''
 

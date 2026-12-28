@@ -14,7 +14,7 @@ backend/.venv/bin/pip install -r backend/requirements-worker.txt -r backend/requ
 
 Open http://localhost:8080.
 
-The road guide is a Gemini Live agent on every page. It knows the app (`backend/surveys/about.md`), sees the footage, and can open, play, point at and mark things. Turn it on with `./ops/stack.sh gemini`, which asks for a Gemini API key.
+The road guide is a Gemini Live agent on every page. It knows the app (`backend/surveys/about.md`), sees the footage, and can open, play, point at and mark things. Turn it on with `./ops/stack.sh gemini`, which asks for a Gemini API key. Its live captions sometimes mix up Indian scripts, so a mixed caption is read again from the sound (`frontend/src/script.js`, `api/caption.mjs`).
 
 People register and sign in with a 6-digit code sent to their email. To turn that on, make an [app password](https://myaccount.google.com/apppasswords) for the Gmail account that should send the codes (it needs 2-step verification), then run `./ops/stack.sh mail`. Other mail servers work through `EMAIL_HOST` and `EMAIL_PORT`. Gmail allows about 500 emails a day.
 
