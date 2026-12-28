@@ -46,6 +46,13 @@ export function frameAt(frames, t) {
   }
   return lo
 }
+// The boxes at a moment. Between two frames that were looked at, a box glides from one place to the other.
+export function between(frames, t) {
+  const i = frameAt(frames, t), [a, boxes] = frames[i], next = frames[i + 1], long = next ? next[0] - a : 0
+  if (!next || t <= a || long > 0.6) return boxes
+  const w = (t - a) / long
+  return boxes.map((b) => { const to = next[1].find((c) => c[0] === b[0]); return to ? [b[0], ...[1, 2, 3, 4].map((k) => b[k] + (to[k] - b[k]) * w)] : b })
+}
 export const clock = (s = 0) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 export function condition(score) {
   return score >= 85 ? 'Good' : score >= 70 ? 'Satisfactory' : score >= 55 ? 'Fair' : score >= 40 ? 'Poor' : score >= 25 ? 'Very poor' : score >= 10 ? 'Serious' : 'Failed'

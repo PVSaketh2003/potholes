@@ -40,3 +40,16 @@ test('a browser without a video decoder still scans', async ({ page, context }) 
   await expect(page.locator('.play')).toBeVisible({ timeout: 100000 })
   await expect(page.locator('.hole').first()).toBeVisible()
 })
+
+test('the video plays smoothly while it is being scanned', async ({ page }) => {
+  test.setTimeout(120000)
+  await upload(page)
+  await page.locator('.scan video').waitFor({ timeout: 40000 })
+  const seen = await page.evaluate(() => new Promise((ok) => {
+    const v = document.querySelector('.scan video'), at = [], frame = (now) => { at.push(now); v.requestVideoFrameCallback(frame) }
+    v.requestVideoFrameCallback(frame)
+    setTimeout(() => ok({ fps: (at.length - 1) / ((at.at(-1) - at[0]) / 1000), pause: Math.max(...at.slice(1).map((t, i) => t - at[i])) }), 2500)
+  }))
+  expect(seen.fps).toBeGreaterThan(20)
+  expect(seen.pause).toBeLessThan(400) // starting over at the end takes a moment
+})

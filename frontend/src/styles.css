@@ -138,6 +138,7 @@ dialog { margin: auto; border: 0; border-radius: 20px; padding: 28px; width: min
 @media (max-width: 820px) { .door { flex-direction: column } .door .descent { position: relative; flex: none; height: 40svh } .door-words { display: none } .door-side { flex: 1; padding-top: 22px; gap: 26px; box-shadow: none } .door-side .brand { display: none } }
 @media (max-width: 640px) {
   .still { left: 12px; right: 12px; bottom: 12px; transform: none; justify-content: space-between; padding-left: 16px } .top .who { gap: 10px }
+  .scan .footage { max-width: calc(46vh * var(--ratio)) }
   .page { padding-bottom: 104px } .caption { right: 12px; bottom: 92px } .ask-road { right: 12px; bottom: 12px; padding: 4px } .ask-road span { display: none } .ask-road .pool { width: 62px; height: 62px } .panel { right: 0; bottom: 0; width: 100%; max-height: 88dvh; border-radius: 26px 26px 0 0 } .face { height: 200px; flex-basis: 200px } .hero .dive { padding-right: 0 }
   .gate .btn { padding-inline: 13px } .gate .row { gap: 8px } .hero .dive { flex: 1 1 100% } .bay .btn { flex: 1 }
   .chapter { align-items: flex-end; padding-bottom: 24vh } .gauge-deep { top: 14vh; bottom: 58vh; width: 120px } .gauge-deep b { font-size: 2.5rem } .hero .btn { flex: 1 } .hero .row { gap: 9px } .btn.big { padding-inline: 16px; font-size: 1.0625rem } .hero .btn.big { padding-inline: 8px }

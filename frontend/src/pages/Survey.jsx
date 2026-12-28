@@ -27,8 +27,7 @@ function Name({ survey, canEdit }) {
 }
 
 // While the detector works, its findings arrive over the socket and appear on the moving footage.
-const light = () => !!onDevice() && matchMedia('(pointer: coarse)').matches
-// On a phone, the pictures the detector is looking at, instead of playing the video a second time while it works.
+// On a device that keeps closing the page: the pictures the detector is looking at, instead of playing the video while it works.
 function Looking({ survey }) {
   const canvas = useRef(), [seen, setSeen] = useState(false), { id, width = 16, height = 9 } = survey
   useLive(useCallback((m) => {
@@ -56,7 +55,7 @@ function Scanning({ survey }) {
   const pct = Math.round(survey.progress * 100)
   return (
     <div className="scan">
-      {light() ? <Looking survey={survey} /> : survey.fps > 0 && n > 0 ? <Footage survey={survey} frames={frames.current} videoRef={video} scanning />
+      {survey.light ? <Looking survey={survey} /> : survey.fps > 0 && (onDevice() || n > 0) ? <Footage survey={survey} frames={frames.current} videoRef={video} scanning />
         : <div className="footage" style={{ aspectRatio: '16/9', '--ratio': 16 / 9 }}><Skeleton className="cover" /><p className="stage-note">{survey.stage}</p></div>}
       <div className="scan-bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100" aria-label="Scan progress"><i style={{ transform: `scaleX(${survey.progress})` }} /></div>
       <p className="scan-text"><b>{survey.stage}</b><span>{pct}%{survey.found ? `, ${survey.found} found so far` : ''}</span></p>

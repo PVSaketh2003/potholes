@@ -54,14 +54,14 @@ async function scan({ file, resume, careful, preview }) {
 
   const canvas = new OffscreenCanvas(width, height), g = canvas.getContext('2d', { willReadFrequently: true }), tiles = []
   const keepTile = (n, px, w, h) => { const c = new OffscreenCanvas(w, h); c.getContext('2d').putImageData(new ImageData(px, w, h), 0, 0); tiles.push(picture(c, 0.82).then((blob) => { free(c); post('file', { name: `strip/${n}.webp`, blob }) })) }
-  const road = new Unroller(width, height, keepTile), tracker = new Tracker(), tracks = new Map(), frames = []
+  const road = new Unroller(width, height, keepTile), tracker = new Tracker(), tracks = new Map(), frames = [], seen = [] // seen: only the frames that were looked at, to show meanwhile
   const poster = new OffscreenCanvas(960, Math.round((960 * height) / width)), pg = poster.getContext('2d')
   let solid = [], every = 1, sent = 0, pushed = now(), saved = now(), busiest = -1, spent = 0, looks = 0, lastLook = -1e9, last = -1, tidied = 0
   const began = now()
 
   if (resume) {
     ({ last, every, busiest, looks, lastLook, solid } = resume)
-    frames.push(...resume.frames); road.restore(resume.road); Object.assign(tracker, resume.tracker)
+    frames.push(...resume.frames); seen.push(...(resume.seen || [])); sent = seen.length; road.restore(resume.road); Object.assign(tracker, resume.tracker)
     for (const [id, v] of resume.tracks) tracks.set(id, v)
     const old = await createImageBitmap(resume.poster).catch(() => null)
     if (old) { pg.drawImage(old, 0, 0, poster.width, poster.height); old.close() }
@@ -73,7 +73,7 @@ async function scan({ file, resume, careful, preview }) {
     await Promise.all(tiles.splice(0))
     const kept = []
     for (const [id, v] of tracks) { await pictureOf(v); const { crop, ...rest } = v; kept.push([id, { ...rest, boxes: [...v.boxes], cover: [...v.cover] }]) }
-    const state = { most: fps > 20 ? 30 : 15, last, every, busiest, looks, lastLook, solid, frames, tracks: kept, tracker: { live: tracker.live, next: tracker.next, started: tracker.started }, road: road.save(), poster: await picture(poster, 0.8) }
+    const state = { most: fps > 20 ? 30 : 15, last, every, busiest, looks, lastLook, solid, frames, seen, tracks: kept, tracker: { live: tracker.live, next: tracker.next, started: tracker.started }, road: road.save(), poster: await picture(poster, 0.8) }
     post('save', { state, progress: 0.05 + 0.9 * Math.min(last / total, 1) }, [state.road.acc.buffer, state.road.wt.buffer])
   }
 
@@ -111,9 +111,10 @@ async function scan({ file, resume, careful, preview }) {
       if (t - tidied > 1) { tidied = t; await tidy(t) }
     }
     frames.push([t, boxes]); last = t
+    if (turn) seen.push([t, boxes])
     if (now() - pushed > 350) {
-      post('frames', { start: sent, frames: frames.slice(sent), progress: 0.05 + 0.9 * Math.min(t / total, 1), found: [...tracks.values()].filter((v) => v.hits >= 3).length })
-      sent = frames.length; pushed = now()
+      post('frames', { start: sent, frames: seen.slice(sent), progress: 0.05 + 0.9 * Math.min(t / total, 1), found: [...tracks.values()].filter((v) => v.hits >= 3).length })
+      sent = seen.length; pushed = now()
       if (preview && turn) { const s = 640 / Math.max(width, height), shot = await createImageBitmap(canvas, { resizeWidth: Math.round(width * s), resizeHeight: Math.round(height * s) }); post('look', { shot, boxes }, [shot]) }
     }
     if (now() - saved > SAVE_EVERY) { await save(); saved = now() }

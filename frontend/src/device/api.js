@@ -90,7 +90,7 @@ const change = async (id, data) => { const s = store.survey(id); if (!s) return;
 const MOST_TRIES = 4 // a scan that is cut off this often without getting any further stops, instead of closing the page forever
 export async function retry(id) {
   need(id)
-  await change(id, { status: 'queued', stage: 'Waiting for its turn', error: '', tries: 0 })
+  await change(id, { status: 'queued', stage: 'Waiting for its turn', error: '', tries: 0, cuts: 0 })
   waiting.push(id); next()
 }
 
@@ -110,9 +110,9 @@ async function scan(id) {
   if (careful >= MOST_TRIES) return change(id, { status: 'error', error: 'Your device closed this page several times during the scan, which happens when it runs short of memory. Close other apps and tabs and try again, or use a shorter video.' })
   const resume = await store.file(id, 'state')
   if (!resume) { await store.forget(id, 'thumbs/'); await store.forget(id, 'strip/') }
-  const frames = resume ? [...resume.frames] : [], files = [], dark = await stayBright(), eyes = {}
+  const cuts = (before.cuts || 0) + (before.status === 'running' ? 1 : 0), frames = [...(resume?.seen || [])], files = [], dark = await stayBright(), eyes = {}
   found.set(id, frames)
-  await change(id, { status: 'running', stage: resume ? 'Carrying on where it stopped' : 'Getting the detector ready', progress: resume ? before.progress : 0, tries: careful + 1 })
+  await change(id, { status: 'running', stage: resume ? 'Carrying on where it stopped' : 'Getting the detector ready', progress: resume ? before.progress : 0, tries: careful + 1, cuts, light: cuts > 2 }) // light: still pictures instead of the playing video, for a device that keeps closing the page
   worker ||= new Worker(new URL('./scan.worker.js', import.meta.url), { type: 'module' })
   const w = worker, progress = (data) => { const s = store.survey(id); if (s) { Object.assign(s, data); emit({ event: 'progress', id, progress: s.progress, stage: s.stage, found: data.found ?? s.found }) } }
   await new Promise((end) => {
@@ -135,7 +135,7 @@ async function scan(id) {
       if (m.type === 'failed') fail(m.message, m.bad)
       if (m.type === 'done') { await Promise.all(files); await change(id, { ...m.survey, potholes: m.potholes, detections: m.detections, status: 'done', stage: 'Complete', progress: 1, error: '', tries: 0 }); await store.forget(id, 'state'); found.delete(id); over() }
     }
-    w.postMessage({ file: blob, resume, careful, preview: matchMedia('(pointer: coarse)').matches })
+    w.postMessage({ file: blob, resume, careful, preview: cuts > 2 })
   })
 }
 
