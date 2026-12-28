@@ -154,3 +154,22 @@ async def test_admins_can_ask_about_the_system(person, gemini):
     async with dial(await sync_to_async(person)("admin")):
         await gemini.call("system_health")
         assert "queues" in (await gemini.reply())["result"]
+
+
+def test_the_public_site_has_the_same_guide(settings):
+    from surveys.management.commands.export_guide import text
+    assert (settings.ROOT / "api/_guide.mjs").read_text() == text(), "run: ops/run.sh guide"
+
+
+def test_facts_are_worked_out_for_the_guide():
+    def row(n, size, state, share, t, sure):
+        return {"number": n, "size": size, "state": state, "share_of_view_pct": share, "closest_at_s": t, "confidence_pct": sure}
+    f = assistant.facts([row(1, "small", "open", .5, 9, 80), row(2, "large", "repaired", 12, 3, 60), row(3, "large", "dismissed", 40, 1, 99)])
+    assert (f["total"], f["large"], f["small"], f["repaired"], f["marked_not_a_pothole"]) == (2, 1, 1, 1, 1)
+    assert (f["largest_first"], f["met_first"], f["met_last"], f["detector_most_sure_of"]) == ([2, 1], 2, 1, 1)
+    assert [assistant.condition(s) for s in (100, 85, 84, 55, 47, 9, 0)] == ["Good", "Good", "Satisfactory", "Fair", "Poor", "Failed", "Failed"]
+
+
+def test_the_public_guide_is_not_told_about_accounts():
+    text = assistant.about_device()
+    assert "6-digit" not in text and "500 MB" not in text and "Flat road".lower() in text.lower()

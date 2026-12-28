@@ -64,8 +64,8 @@ select { width: auto; min-height: 38px; padding: 4px 8px } input[aria-invalid=tr
 /* ---------- App ---------- */
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 30px; height: 68px; padding: 0 var(--side); background: rgb(31 36 40 / .94); view-transition-name: top }
 .top nav { display: flex; gap: 6px; height: 100% } .top nav a { position: relative; display: flex; align-items: center; padding: 0 14px; text-decoration: none; font-weight: 650; color: var(--dust) } .top nav a:hover { color: var(--chalk) } .top nav a[aria-current] { color: var(--chalk) } .top nav a[aria-current]::after { content: ''; position: absolute; inset: auto 12px 14px; height: 4px; border-radius: 3px; background: var(--pink); transform: rotate(-1.2deg) }
-.who { margin-left: auto; display: flex; align-items: center; gap: 16px } .who .name { line-height: 1.2; text-align: right; font-weight: 650 } .who small { display: block; text-transform: capitalize }
-.page { width: 100%; max-width: 1760px; margin: 0 auto; padding: 26px var(--side) 72px; display: flex; flex-direction: column; gap: 22px; position: relative; view-transition-name: page; flex: 1 } .page.narrow { max-width: 920px }
+.who { margin-left: auto; display: flex; align-items: center; gap: 16px } .who .name { line-height: 1.2; text-align: right; font-weight: 650 } .who small { display: block; text-transform: capitalize } .who .here small { text-transform: none }
+.page { width: 100%; max-width: 1760px; margin: 0 auto; padding: 26px var(--side) 112px; display: flex; flex-direction: column; gap: 22px; position: relative; view-transition-name: page; flex: 1 } .page.narrow { max-width: 920px }
 .credit { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding: 22px var(--side) 26px; border-top: 1px solid #323a3f; color: var(--dust) } .credit b { color: var(--chalk); font-weight: 750 }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; min-height: 44px } .lead { max-width: 65ch }
 .tools { display: flex; gap: 14px; flex-wrap: wrap; align-items: center } .tools input { flex: 0 1 340px }

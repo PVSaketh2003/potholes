@@ -7,7 +7,7 @@ import { REPO } from '../parts/Credit.jsx'
 import Footage from '../parts/Footage.jsx'
 import RoadStrip from '../parts/RoadStrip.jsx'
 import { PAINT, ringPath } from '../paint.js'
-import { Link } from '../router.jsx'
+import { Link, go } from '../router.jsx'
 import { useNear, useToast } from '../ui.jsx'
 
 const Descent = lazy(() => import('../parts/Descent.jsx'))
@@ -38,7 +38,7 @@ function Finds({ holes }) {
   )
 }
 
-export default function Welcome({ offline, maxMb }) {
+export default function Welcome({ offline, device, maxMb }) {
   const survey = useQuery({ queryKey: ['survey', SAMPLE], queryFn: () => getSurvey(SAMPLE), staleTime: Infinity })
   const detections = useQuery({ queryKey: ['detections', SAMPLE], queryFn: () => getDetections(SAMPLE), staleTime: Infinity })
   const holes = useQuery({ queryKey: ['finds'], queryFn: () => getPotholes(SAMPLE, { severity: '' }), staleTime: Infinity })
@@ -63,7 +63,8 @@ export default function Welcome({ offline, maxMb }) {
     const files = [...e.target.files], wrong = files.map((f) => problemWith(f, maxMb)).find(Boolean)
     e.target.value = ''
     if (wrong) return toast(wrong, 'bad')
-    if (files.length) { hold(files); setVideo(files.length > 1 ? `${files.length} videos` : files[0].name); setAsking('register') }
+    if (files.length && device) { hold(files); go('/surveys') } // no account needed: the scan runs right here
+    else if (files.length) { hold(files); setVideo(files.length > 1 ? `${files.length} videos` : files[0].name); setAsking('register') }
   }
   const close = () => { setAsking(false); setVideo(''); hold([]) }
   const dive = () => { const el = section.current; scrollTo({ top: el.offsetTop + innerHeight * 2.05, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }
@@ -89,7 +90,7 @@ export default function Welcome({ offline, maxMb }) {
     <main className="land" ref={page}>
       <header className="gate">
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="34" height="34" />Potholes</Link>
-        <div className="row"><button className="btn quiet" onClick={() => setAsking('login')}>Sign in</button><button className="btn quiet" onClick={() => setAsking('register')}>Register</button></div>
+        <div className="row">{device ? <Link to="/surveys" className="btn quiet">Your surveys</Link> : <><button className="btn quiet" onClick={() => setAsking('login')}>Sign in</button><button className="btn quiet" onClick={() => setAsking('register')}>Register</button></>}</div>
       </header>
 
       <section className={`descent ${ready}`} ref={section}>
@@ -102,7 +103,7 @@ export default function Welcome({ offline, maxMb }) {
           <div className="hero">
             <h1><span className="sr">Potholes. </span>See what your road is hiding</h1>
             <p>Film a drive on your phone, upload it, and get back a map of its potholes.</p>
-            <div className="row"><button className="btn big" onClick={choose}>Upload your video</button><Link to="/sample" className="btn big quiet">Explore a real road</Link><button className="link dive" onClick={dive}>Go down the hole</button></div>
+            <div className="row"><button className="btn big" data-guide="upload" onClick={choose}>Upload your video</button><Link to="/sample" className="btn big quiet">Explore a real road</Link><button className="link dive" onClick={dive}>Go down the hole</button></div>
             <p className="tip-spray">Drag on the road to spray it</p>
           </div>
           <div className="gap" />

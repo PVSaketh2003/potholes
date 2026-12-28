@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { SAMPLE, api, fileUrl, getDetections, getSurvey } from '../api.js'
+import { SAMPLE, api, fileUrl, getDetections, getSurvey, onDevice } from '../api.js'
 import { useOffer } from '../guide.js'
 import { useLive, useWatch } from '../live.js'
 import Footage from '../parts/Footage.jsx'
 import PotholeList from '../parts/PotholeList.jsx'
 import RoadStrip from '../parts/RoadStrip.jsx'
-import { clock } from '../paint.js'
+import { clock, frameAt } from '../paint.js'
 import { Link } from '../router.jsx'
 import { Condition, Counts, Empty, Problem, Skeleton, useToast } from '../ui.jsx'
 
@@ -41,7 +41,7 @@ function Scanning({ survey }) {
         : <div className="footage" style={{ aspectRatio: '16/9', '--ratio': 16 / 9 }}><Skeleton className="cover" /><p className="stage-note">{survey.stage}</p></div>}
       <div className="scan-bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100" aria-label="Scan progress"><i style={{ transform: `scaleX(${survey.progress})` }} /></div>
       <p className="scan-text"><b>{survey.stage}</b><span>{pct}%{survey.found ? `, ${survey.found} found so far` : ''}</span></p>
-      <p className="muted">You can leave this page. The scan carries on without it.</p>
+      <p className="muted">{onDevice() ? 'This is running on your device. Keep this tab open until it finishes. The first scan also downloads the detector, about 45 MB.' : 'You can leave this page. The scan carries on without it.'}</p>
     </div>
   )
 }
@@ -57,6 +57,7 @@ function Player({ survey, user }) {
   const pick = useCallback((n, t) => {
     const at = t ?? (() => { const hits = d.frames.filter(([, bs]) => bs.some((b) => b[0] === n)); return hits.length ? hits[Math.floor(hits.length * 0.7)][0] : 0 })()
     video.current.pause(); setFocus(n); seek(at)
+    return at
   }, [d, seek])
   const toggle = useCallback(() => { const v = video.current; if (v.paused) { setFocus(null); v.play().catch(() => {}) } else v.pause() }, [])
 
@@ -80,13 +81,15 @@ function Player({ survey, user }) {
     if (v.readyState >= 1) jump(); else { v.addEventListener('loadedmetadata', jump, { once: true }); return () => v.removeEventListener('loadedmetadata', jump) }
   }, [d, pick])
 
+  const outlined = (t) => (d.frames.length ? d.frames[frameAt(d.frames, t)][1].map((b) => b[0]).sort((a, b) => a - b) : [])
+  const now = (t) => ({ video_at_s: +t.toFixed(1), outlined_now: outlined(t) })
   useOffer({
     video,
-    describe: () => ({ ...(survey.id === SAMPLE ? { note: 'the public sample road, which cannot be changed', score: survey.score, counts: survey.counts } : { survey_id: survey.id }),
-      seconds: Math.round(survey.duration), video_at_s: +video.current.currentTime.toFixed(1), playing: !video.current.paused, chosen_pothole: focus, view, speed: rate, can_be_changed: !!canEdit && survey.id !== SAMPLE }),
+    describe: () => ({ ...(survey.id === SAMPLE ? { note: 'the public sample road, which cannot be changed' } : { survey_id: survey.id }),
+      seconds: Math.round(survey.duration), ...now(video.current.currentTime), playing: !video.current.paused, chosen_pothole: focus, view, speed: rate, can_be_changed: !!canEdit && survey.id !== SAMPLE }),
     actions: {
-      jump_to_pothole: ({ number }) => (d.severity[number] ? (document.querySelector('.stage').scrollIntoView({ block: 'nearest', behavior: 'smooth' }), pick(number)) : { error: 'there is no pothole with that number on this road' }),
-      seek_to: ({ seconds }) => { video.current.pause(); setFocus(null); seek(Number(seconds) || 0) },
+      jump_to_pothole: ({ number }) => (d.severity[number] ? (document.querySelector('.stage').scrollIntoView({ block: 'nearest', behavior: 'smooth' }), now(pick(number))) : { error: 'there is no pothole with that number on this road' }),
+      seek_to: ({ seconds }) => { video.current.pause(); setFocus(null); const t = Math.min(Math.max(Number(seconds) || 0, 0), survey.duration); seek(t); return now(t) },
       set_playback: ({ action }) => { if (action === 'play') { setFocus(null); video.current.play().catch(() => {}) } else video.current.pause() },
       set_speed: ({ rate: r }) => setRate([0.25, 0.5, 1, 1.5, 2].reduce((a, b) => (Math.abs(b - r) < Math.abs(a - r) ? b : a))),
       show_view: ({ view: v }) => (v === 'road' && !(d.strip && survey.strip_tiles > 0) ? { error: 'this footage has no 3D road, because the camera did not move forward with a clear view' } : setView(v === 'road' ? 'road' : 'footage')),
@@ -125,11 +128,31 @@ function Player({ survey, user }) {
   )
 }
 
+function save(blob, name) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = name; a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000)
+}
+function DeviceDownloads({ survey }) {
+  const [made, setMade] = useState(null), toast = useToast(), name = survey.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'road'
+  const film = async () => {
+    setMade(0)
+    try { save(await onDevice().film(survey.id, (p) => setMade(p)), `${name} potholes.mp4`) } catch { toast('This browser could not make the video.', 'bad') }
+    setMade(null)
+  }
+  return (
+    <div className="row">
+      <button className="btn quiet" data-guide="download_csv" onClick={() => save(onDevice().csv(survey.id), `${name} potholes.csv`)}>Download CSV</button>
+      <button className="btn quiet" data-guide="download_video" disabled={made != null} onClick={film}>{made == null ? 'Download video' : `Making video ${Math.round(made * 100)}%`}</button>
+    </div>
+  )
+}
+
 export default function Survey({ id, user }) {
   const q = useQuery({ queryKey: ['survey', id], queryFn: () => getSurvey(id) }), s = q.data
   useEffect(() => { if (s) document.title = `${s.name} | Potholes`; return () => { document.title = 'Potholes' } }, [s?.name])
   useOffer({ describe: () => (s.status === 'done' ? {} : { survey_id: s.id, note: s.status === 'error' ? 'this scan failed' : 'this scan is still running' }) }, !!s && id !== SAMPLE)
-  if (q.isError) return <main className="page">{q.error.status === 404 ? <Empty title="This survey is gone" action={<Link to="/" className="btn">Go to surveys</Link>}>It was deleted, or it belongs to someone else.</Empty> : <Problem error={q.error} retry={q.refetch} />}</main>
+  if (q.isError) return <main className="page">{q.error.status === 404 ? <Empty title="This survey is gone" action={<Link to={onDevice() ? '/surveys' : '/'} className="btn">Go to surveys</Link>}>It was deleted, or it belongs to someone else.</Empty> : <Problem error={q.error} retry={q.refetch} />}</main>
   if (!s) return (
     <main className="page"><div className="head survey-head"><Skeleton width={280} height={40} /></div>
       <div className="desk"><div className="viewer"><Skeleton className="stage" /><Skeleton height={48} /></div><section className="holes"><Skeleton height={36} />{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={68} />)}</section><div className="under"><Skeleton className="strip-wait" /></div></div></main>
@@ -139,17 +162,17 @@ export default function Survey({ id, user }) {
     <main className="page">
       <div className="head survey-head">
         <div>
-          {id !== SAMPLE && <Link to="/" className="back">All surveys</Link>}
+          {id !== SAMPLE && <Link to={onDevice() ? '/surveys' : '/'} className="back">All surveys</Link>}
           <Name survey={s} canEdit={canEdit} />
           {done && <p className="facts"><span data-guide="score"><Condition score={s.score} /></span><span data-guide="counts"><Counts counts={s.counts} /></span></p>}
         </div>
-        {done && id !== SAMPLE && <div className="row">
+        {done && id !== SAMPLE && onDevice() ? <DeviceDownloads survey={s} /> : done && id !== SAMPLE && <div className="row">
           <a className="btn quiet" data-guide="download_csv" href={`/api/surveys/${id}/report.csv`}>Download CSV</a>
           {s.has_annotated ? <a className="btn quiet" data-guide="download_video" href={fileUrl(id, 'annotated.mp4')}>Download video</a> : <span className="btn quiet" aria-disabled="true">Preparing video</span>}
         </div>}
       </div>
       {done ? <Player survey={s} user={user} />
-        : s.status === 'error' ? <Empty title="This scan failed" action={<Link to="/" className="btn">Go to surveys</Link>}>{s.error}</Empty>
+        : s.status === 'error' ? <Empty title="This scan failed" action={<Link to={onDevice() ? '/surveys' : '/'} className="btn">Go to surveys</Link>}>{s.error}</Empty>
           : <Scanning survey={s} />}
     </main>
   )

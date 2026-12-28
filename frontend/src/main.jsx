@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tan
 import '@fontsource-variable/sofia-sans'
 import '@fontsource-variable/sofia-sans-extra-condensed'
 import './styles.css'
-import { SAMPLE, api } from './api.js'
+import { SAMPLE, api, getSession } from './api.js'
 import { connect, disconnect, useLive } from './live.js'
 import { Link, go, usePath } from './router.jsx'
 import { Empty, Skeleton, ToastProvider, useToast } from './ui.jsx'
@@ -30,7 +30,7 @@ class Boundary extends Component {
   }
 }
 
-function Shell({ user, children }) {
+function Shell({ user, device, children }) {
   const path = usePath(), qc = useQueryClient(), toast = useToast()
   const leave = async () => {
     try { await api('/logout', { method: 'POST' }) } catch (e) { return toast(`You are still signed in. ${e.message}`, 'bad') }
@@ -38,14 +38,14 @@ function Shell({ user, children }) {
     qc.setQueryData(['session'], (d) => ({ ...d, user: null }))
     qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
   }
-  const nav = [['/', 'Surveys'], ...(user?.role === 'admin' ? [['/people', 'People'], ['/system', 'System']] : [])]
+  const nav = [[device ? '/surveys' : '/', 'Surveys'], ...(user?.role === 'admin' ? [['/people', 'People'], ['/system', 'System']] : [])]
   return (
     <>
       <header className="top">
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Potholes</Link>
         {user && <nav data-guide="navigation">{nav.map(([to, label]) => <Link key={to} to={to} aria-current={path === to ? 'page' : undefined}>{label}</Link>)}</nav>}
         <div className="who">
-          {user ? <><span className="name">{user.name}<small>{user.role}</small></span><button className="btn quiet" data-guide="sign_out" onClick={leave}>Sign out</button></>
+          {device ? <span className="name here">On this device<small>Your videos stay in this browser</small></span> : user ? <><span className="name">{user.name}<small>{user.role}</small></span><button className="btn quiet" data-guide="sign_out" onClick={leave}>Sign out</button></>
             : <Link to="/#signin" className="btn">Sign in</Link>}
         </div>
       </header>
@@ -56,19 +56,19 @@ function Shell({ user, children }) {
 }
 
 function App() {
-  const session = useQuery({ queryKey: ['session'], queryFn: () => api('/session'), staleTime: Infinity })
+  const session = useQuery({ queryKey: ['session'], queryFn: getSession, staleTime: Infinity })
   return (
     <>
       <Page session={session} />
-      {!session.isPending && <Suspense fallback={null}><Guide user={session.data?.user} offline={session.isError} enabled={session.data?.assistant} /></Suspense>}
+      {!session.isPending && <Suspense fallback={null}><Guide user={session.data?.user} device={session.data?.device} offline={session.isError} enabled={session.data?.assistant} /></Suspense>}
     </>
   )
 }
 
 function Page({ session }) {
-  const path = usePath(), qc = useQueryClient(), user = session.data?.user
+  const path = usePath(), qc = useQueryClient(), device = session.data?.device, user = session.data?.user || (device && path !== '/' ? session.data.me : null)
 
-  useEffect(() => { if (user) { connect(); return disconnect } }, [user?.id])
+  useEffect(() => { if (user && !device) { connect(); return disconnect } }, [user?.id])
   useEffect(() => { scrollTo(0, 0) }, [user?.id])
   useLive(useCallback((m) => {
     if (m.event === 'progress') {
@@ -84,13 +84,13 @@ function Page({ session }) {
   }, [qc]))
 
   const id = path.match(/^\/surveys\/([0-9a-f-]{36})$/)?.[1]
-  if (path === '/sample') return <Shell user={user}><Survey key={SAMPLE} id={SAMPLE} /></Shell>
+  if (path === '/sample') return <Shell user={user} device={device}><Survey key={SAMPLE} id={SAMPLE} /></Shell>
   if (session.isPending) return <><header className="top"><span className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Potholes</span></header><main className="page"><Skeleton height={44} width={260} /><div className="grid"><Skeleton height={330} /><Skeleton height={330} /><Skeleton height={330} /></div></main></>
-  if (!user) return <Welcome offline={session.isError} maxMb={session.data?.max_upload_mb} />
+  if (!user) return <Welcome offline={session.isError} device={device} maxMb={session.data?.max_upload_mb} />
   return (
-    <Shell user={user}>
+    <Shell user={user} device={device}>
       <Suspense fallback={<main className="page"><Skeleton height={44} width={220} /><Skeleton height={320} /></main>}>
-        {path === '/' ? <Surveys user={user} maxMb={session.data.max_upload_mb} />
+        {path === '/' || (device && path === '/surveys') ? <Surveys user={user} maxMb={session.data.max_upload_mb} />
           : id ? <Survey key={id} id={id} user={user} />
             : path === '/people' && user.role === 'admin' ? <People me={user} />
               : path === '/system' && user.role === 'admin' ? <System />

@@ -34,6 +34,7 @@ log = logging.getLogger("assistant")
 breaker = Breaker("gemini", failures=3, reset=30)
 ABOUT = (Path(__file__).parent / "about.md").read_text()
 MAX_SECONDS, BROWSER_SECONDS = 30 * 60, 9
+TEMPERATURE = .2  # facts, not flair
 SPOTS = ["upload", "sample", "search", "filters", "surveys", "navigation", "sign_out", "score", "counts", "play",
          "speed", "view_switch", "footage", "pothole_list", "size_filter", "flat_road", "download_csv", "download_video", "rename"]
 
@@ -79,8 +80,13 @@ no ids or tool names out loud. Answer in the language they use. If they interrup
 
 How to work:
 - Do things, do not only describe them. If they want to see something, open it, jump to it or point at it, and say what they are looking at.
-- Asked how to do something, use point_at on each control as you explain it. Offered a tour, go one stop at a time.
-- Look things up with the tools before stating any number, name or status. Never guess one. If a tool returns an error, say plainly what did not work.
+- Asked how or where to do something, call point_at on the control first, then explain. Offered a tour, go one stop at a time.
+- Only say you are pointing at, showing, opening or changing something after the tool for it has answered without an error. Without that call, nothing happens on their screen.
+- Being right matters more than being quick. Before you state any number, name, size, time or status about a road, look it up with a tool in this same turn, even
+  if you think you remember it: things change. Then say exactly what the tool returned.
+- Every road comes with "facts": totals, sizes, states, the largest, the first and last. Read totals and rankings from there. Never count or rank potholes yourself, and never count
+  them in the picture. For one pothole, read its own row in pothole_list. For which potholes are in view, use outlined_now, not the picture.
+- If the tools and the text below do not hold the answer, say you do not know. If a question assumes something untrue, correct it. If a tool returns an error, say plainly what did not work.
 - When a video is open you get about one frame a second with the outlined, numbered potholes. You may say what you see, but if the picture and an outline
   disagree (a mirror marked as a pothole, say), tell them, and offer to mark it as not a pothole.
 - Say it once. Call the tools first, wait for their answers, then speak; never repeat what you already said when an answer arrives.
@@ -92,13 +98,55 @@ How to work:
 """
 
 
+# The public site has no server, so there the guide runs from the browser (frontend/src/device/guide.js) on this text.
+ON_DEVICE = """You are on the public site. Here everything runs in the visitor's own browser:
+- There are no accounts: no signing in, registering, emails, codes or roles. Anyone can upload. If someone is waiting for a code or wants to sign in, tell them it is not needed here.
+- "Upload your video" lets them pick a video from their phone or computer. The scan runs inside their own browser, on their graphics card if there is one, so the
+  video is never sent anywhere. The first scan also downloads the detector, about 45 MB. The tab must stay open until the scan ends; if it is closed, the scan starts again on
+  the next visit.
+- Videos can be up to 30 minutes and 2,000 MB. There is no limit on how many. Short clips, up to a few minutes, are best. MP4 always works; some other formats do not.
+- Best footage: daylight, camera pointing forward, moving steadily, road clearly in view, not too much of the vehicle in the picture.
+- Surveys are kept in this browser on this device. Clearing the browser's data removes them, and they do not show up on other devices.
+- A 20 second clip takes about half a minute on a good laptop and longer on a phone.
+- "Download video" makes the marked video in the browser, so it takes a moment.
+- Pages: the opening page, "Your surveys", a survey, and the sample road. Nothing else.
+"""
+
+
+def about_device():
+    """What is known about the app, without the parts that only exist with a server."""
+    parts = [p for p in ABOUT.split("\n# ") if not p.startswith("Accounts")]
+    lines = [line for line in "\n# ".join(parts).split("\n") if not line.startswith(("- People, admins", "- System, admins", "The site is React", "The same app also runs", "MP4, MOV", "# Uploading"))]
+    return "\n".join(lines).replace("- Surveys, which is home once signed in:", '- "Your surveys":').replace(', "Explore a real road", "Sign in" and "Register"', ', "Explore a real road" and "Your surveys"')
+
+
 def describe(p):
     return {"number": p.number, "size": SIZES[p.severity], "state": p.state, "closest_at_s": round(p.peak_t, 1), "share_of_view_pct": round(p.area * 100, 1),
             "confidence_pct": round(p.confidence * 100), "side": "left" if p.x < .4 else "right" if p.x > .6 else "middle"}
 
 
+def condition(score):
+    return next(name for least, name in ((85, "Good"), (70, "Satisfactory"), (55, "Fair"), (40, "Poor"), (25, "Very poor"), (10, "Serious"), (0, "Failed")) if score >= least)
+
+
+def facts(holes):
+    """Totals and rankings, worked out here because a language model miscounts long lists. The browser's copy is frontend/src/facts.js."""
+    real = [h for h in holes if h["state"] != "dismissed"]
+    if not real:
+        return {"total": 0, "marked_not_a_pothole": len(holes)}
+
+    def rank(key, last=False):
+        return [h["number"] for h in sorted(real, key=lambda h: h[key], reverse=last)]
+    return {
+        "total": len(real), "large": sum(h["size"] == "large" for h in real), "medium": sum(h["size"] == "medium" for h in real), "small": sum(h["size"] == "small" for h in real),
+        "open": sum(h["state"] == "open" for h in real), "reported": sum(h["state"] == "reported" for h in real), "repaired": sum(h["state"] == "repaired" for h in real),
+        "marked_not_a_pothole": len(holes) - len(real), "largest_first": rank("share_of_view_pct", True)[:5], "smallest": rank("share_of_view_pct")[0],
+        "met_first": rank("closest_at_s")[0], "met_last": rank("closest_at_s", True)[0], "detector_most_sure_of": rank("confidence_pct", True)[0], "detector_least_sure_of": rank("confidence_pct")[0],
+    }
+
+
 def summary(s):
-    return {"survey_id": str(s.pk), "name": s.name, "status": s.status, "stage": s.stage, "problem": s.error or None, "progress_pct": round(s.progress * 100),
+    return {"survey_id": str(s.pk), "name": s.name, "status": s.status, "stage": s.stage, "condition": None if s.score is None else condition(s.score), "problem": s.error or None, "progress_pct": round(s.progress * 100),
             "score": s.score, "potholes": s.total, "large": s.high, "medium": s.medium, "small": s.low, "seconds": round(s.duration),
             "added": s.created.strftime("%d %B %Y"), "owner": s.owner.name}
 
@@ -107,15 +155,19 @@ def list_surveys(user, search=""):
     rows = Survey.objects.visible_to(user).with_counts().order_by("-created")
     if search:
         rows = rows.filter(name__icontains=str(search)[:80])
-    return {"total": rows.count(), "newest": [summary(s) for s in rows[:25]]}
+    done = [s for s in rows if s.status == "done" and s.score is not None]
+    return {"total": len(rows), "newest": [summary(s) for s in rows[:25]], "facts": {
+        "finished": len(done), "potholes_in_all": sum(s.total for s in done),
+        "worst_condition": summary(min(done, key=lambda s: s.score)) if done else None, "best_condition": summary(max(done, key=lambda s: s.score)) if done else None,
+        "most_potholes": summary(max(done, key=lambda s: s.total)) if done else None}}
 
 
 def read_survey(user, survey_id):
     s = Survey.objects.visible_to(user).with_counts().filter(pk=uuid.UUID(str(survey_id))).first()
     if not s:
         raise Http404
-    holes = list(s.potholes.order_by("number")[:150])
-    return {**summary(s), "has_flat_road": s.strip_tiles > 0, "pothole_list": [describe(p) for p in holes]}
+    holes = [describe(p) for p in s.potholes.order_by("number")]
+    return {**summary(s), "has_flat_road": s.strip_tiles > 0, "facts": facts(holes), "pothole_list": holes[:150]}
 
 
 def mark_pothole(user, survey_id, number, state):
@@ -195,7 +247,7 @@ class AssistantConsumer(AsyncWebsocketConsumer):
     async def converse(self, client):
         """One connection to Gemini. They last about ten minutes, so this returns True to carry on over a new one."""
         config = {
-            "response_modalities": ["AUDIO"], "system_instruction": self.instructions(),
+            "response_modalities": ["AUDIO"], "temperature": TEMPERATURE, "system_instruction": self.instructions(),
             "input_audio_transcription": {}, "output_audio_transcription": {},
             "context_window_compression": {"sliding_window": {}}, "session_resumption": {"handle": self.handle},
             "tools": [{"function_declarations": BROWSER + SERVER + (ADMIN if self.user.role == Role.ADMIN else [])}],

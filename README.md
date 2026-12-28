@@ -62,7 +62,9 @@ backend/.venv/bin/python ops/drill.py      # stops a web server, the replica and
 
 ## Deploying
 
-**Website on Vercel.** `vercel.json` builds `frontend/`. On its own it serves the site and the sample survey. Vercel cannot run the detector, the queue or the databases.
+**Website on Vercel.** `vercel.json` builds `frontend/`. With no server behind it, the site scans videos inside the visitor's own browser (`frontend/src/device/`): the footage is decoded with WebCodecs, the detector runs on the graphics card through WebGPU (or on the processor, looking at fewer frames), and surveys are kept in that browser's storage. Nothing is uploaded and no account is needed. The first scan downloads the detector, about 45 MB. The rules in `device/road.js` and `device/unroll.js` mirror `backend/surveys/`; change them together. Accounts and emailed codes need the server.
+
+**Road guide on Vercel.** `api/guide.mjs` hands each visitor a one-conversation Gemini pass, so the key never reaches the browser. It is off until `GEMINI_API_KEY` is set in the Vercel project, and visitors then use that key's quota. After changing the guide's instructions or tools, run `ops/run.sh guide`.
 
 **Backend on a Linux server.** Copy `.env.example` to `.env`, build `frontend/dist`, then `docker compose up -d --scale web=4`. The compose file has not been run yet, because Docker was not installed where it was written. To connect the Vercel site to it, add a rewrite from `/api/:path*` to the server in `vercel.json` (above the existing one), set `VITE_WS_URL=wss://your-server` in Vercel, and add the Vercel address to `ALLOWED_ORIGINS`.
 

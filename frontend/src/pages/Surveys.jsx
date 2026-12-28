@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { api, fileUrl, upload } from '../api.js'
+import { api, fileUrl, onDevice, upload } from '../api.js'
 import { useOffer } from '../guide.js'
 import { VIDEOS, claim, problemWith } from '../files.js'
 import { Link, go } from '../router.jsx'
@@ -15,7 +15,7 @@ function Card({ s, canDelete, onDelete }) {
     <>
       <span className="poster" style={{ viewTransitionName: s.local ? undefined : `v-${s.id}` }}>
         {s.status === 'done' ? <img src={fileUrl(s.id, 'poster.webp')} alt="" loading="lazy" width="480" height="270" />
-          : <span className={`working ${s.status}`}>{s.status === 'error' ? 'Scan failed' : s.local ? `Uploading ${Math.round(s.progress * 100)}%` : s.status === 'queued' ? 'In the queue' : `${Math.round(s.progress * 100)}%`}</span>}
+          : <span className={`working ${s.status}`}>{s.status === 'error' ? 'Scan failed' : s.local ? onDevice() ? 'Opening' : `Uploading ${Math.round(s.progress * 100)}%` : s.status === 'queued' ? 'In the queue' : `${Math.round(s.progress * 100)}%`}</span>}
         {busy && <i className="bar" style={{ transform: `scaleX(${s.progress})` }} />}
       </span>
       <span className="band">{s.strip_tiles > 0 && <img src={fileUrl(s.id, 'strip/0.webp')} alt="" loading="lazy" />}</span>
@@ -67,7 +67,7 @@ export default function Surveys({ user, maxMb }) {
 
   const add = async (fields, name, watch) => {
     const key = crypto.randomUUID()
-    const draft = { id: key, local: true, name, status: 'queued', stage: 'Sending your footage', progress: 0, created: new Date().toISOString() }
+    const draft = { id: key, local: true, name, status: 'queued', stage: onDevice() ? 'Opening your video' : 'Sending your footage', progress: 0, created: new Date().toISOString() }
     setSending((l) => [draft, ...l])
     try {
       const made = await upload(fields, (progress) => setSending((l) => l.map((s) => (s.id === key ? { ...s, progress } : s))))
@@ -113,7 +113,7 @@ export default function Surveys({ user, maxMb }) {
         <h1>Surveys</h1>
       </div>
       {canAdd && <section className="bay" data-guide="upload">
-        <div><h2>Upload a video</h2><p>Drop it here or choose a file. The scan starts by itself, and you can watch it find each pothole. Up to {maxMb} MB.</p></div>
+        <div><h2>Upload a video</h2><p>Drop it here or choose a file. The scan starts by itself, and you can watch it find each pothole. {onDevice() ? 'It runs in this browser, so your video never leaves your device.' : `Up to ${maxMb} MB.`}</p></div>
         <div className="row"><button className="btn big" onClick={() => picker.current.click()}>Choose a video</button><button className="btn big quiet" data-guide="sample" onClick={() => add({ sample: '1' }, 'Sample road', true)}>Use the sample</button></div>
         <input ref={picker} type="file" accept={VIDEOS} multiple hidden onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; addFiles(files) }} />
       </section>}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../api.js'
+import { api, onDevice } from '../api.js'
 import { createSpeaker, startMic } from '../audio.js'
 import { act, video } from '../guide.js'
 import { wsBase } from '../live.js'
@@ -44,12 +44,12 @@ function Spray({ mark, onDone }) {
 }
 
 // Gemini Live, on every page. The browser only ever talks to our own server, which holds the key.
-export default function Guide({ user, offline, enabled }) {
+export default function Guide({ user, device, offline, enabled }) {
   const path = usePath(), [open, setOpen] = useState(false), [state, setState] = useState('off'), [mic, setMic] = useState(false)
   const [log, setLog] = useState([]), [text, setText] = useState(''), [error, setError] = useState(''), [mark, setMark] = useState(null)
   const ws = useRef(), speaker = useRef(), micRef = useRef(), box = useRef(), thinking = useRef(false), chain = useRef(Promise.resolve()), role = useRef(), opener = useRef()
   role.current = user?.role
-  const live = !['off', 'connecting'].includes(state), can = user && enabled && !offline
+  const live = !['off', 'connecting'].includes(state), can = (user || device) && enabled && !offline
 
   const send = (m) => { if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(m)) }
   const append = (who, chunk) => setLog((l) => {
@@ -89,8 +89,9 @@ export default function Guide({ user, offline, enabled }) {
   const start = async (first) => {
     setError(''); setLog([]); setState('connecting'); speaker.current = createSpeaker()
     try {
-      const { ticket } = await api('/ws-ticket', { method: 'POST' })
-      const s = (ws.current = new WebSocket(`${wsBase()}/ws/assistant?ticket=${ticket}`))
+      const line = device ? await onDevice().talk() : new WebSocket(`${wsBase()}/ws/assistant?ticket=${(await api('/ws-ticket', { method: 'POST' })).ticket}`)
+      if (!speaker.current) return line.close() // ended while connecting
+      const s = (ws.current = line)
       s.onopen = () => { if (first) say(first); else listen() }
       s.onmessage = (e) => {
         const m = JSON.parse(e.data)
@@ -134,7 +135,7 @@ export default function Guide({ user, offline, enabled }) {
   const level = () => ({ mic: micRef.current && !speaker.current?.busy() ? micRef.current.level() : 0, voice: speaker.current?.busy() ? speaker.current.level() : 0, think: thinking.current || state === 'connecting' ? 1 : 0, live: live ? 1 : 0 })
   const last = log[log.length - 1], caption = live && last && (last.who === 'guide' && (state === 'speaking' || !last.done) ? last.text.slice(-170) : error)
   const shut = () => { setOpen(false); setTimeout(() => opener.current?.focus()) }
-  const ideas = path === '/system' ? ASK.system : path === '/people' ? ASK.people : path === '/' ? ASK.home : ASK.road
+  const ideas = path === '/system' ? ASK.system : path === '/people' ? ASK.people : path === '/' || path === '/surveys' ? ASK.home : ASK.road
 
   return (
     <div className="road-guide">
@@ -157,8 +158,8 @@ export default function Guide({ user, offline, enabled }) {
           {!can ? (
             <div className="intro">
               {offline ? <><p>I can talk you through any road, and work the app for you. I need the Potholes server for that, and this site cannot reach it right now.</p><Link to="/sample" className="btn" onClick={shut}>Explore the sample road</Link></>
-                : !user ? <><p>I know every road you upload and everything in this app. Sign in, then talk to me.</p><button className="btn" onClick={() => { shut(); go('/#signin'); setTimeout(() => dispatchEvent(new Event('signin')), 60) }}>Sign in to talk</button></>
-                  : <p>I am switched off. This server has no Gemini key yet.</p>}
+                : !user && !device ? <><p>I know every road you upload and everything in this app. Sign in, then talk to me.</p><button className="btn" onClick={() => { shut(); go('/#signin'); setTimeout(() => dispatchEvent(new Event('signin')), 60) }}>Sign in to talk</button></>
+                  : <p>I am not switched on here yet. Everything else works: upload a video and the scan starts by itself.</p>}
             </div>
           ) : (
             <>

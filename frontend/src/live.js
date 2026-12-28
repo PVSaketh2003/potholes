@@ -1,12 +1,12 @@
 // One WebSocket for the whole app. The server pushes changes, so nothing polls.
 import { useEffect } from 'react'
-import { api } from './api.js'
+import { api, onDevice } from './api.js'
 
 const listeners = new Set(), watched = new Set()
 let socket, tries = 0, timer, wanted = false
 
 export const wsBase = () => import.meta.env.VITE_WS_URL || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`
-const emit = (m) => listeners.forEach((fn) => fn(m))
+export const emit = (m) => listeners.forEach((fn) => fn(m))
 
 async function open() {
   clearTimeout(timer)
@@ -37,6 +37,7 @@ export function useLive(handler) {
 export function useWatch(id, on) {
   useEffect(() => {
     if (!on) return
+    if (onDevice()) { onDevice().replay(id); return }
     watched.add(id)
     if (socket?.readyState === 1) socket.send(JSON.stringify({ watch: id }))
     return () => watched.delete(id)

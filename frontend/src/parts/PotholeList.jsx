@@ -38,8 +38,7 @@ export default function PotholeList({ survey, canEdit, focus, onPick }) {
   const items = list.data?.pages.flatMap((p) => p.items) || []
   const sizes = { all: '', large: 'high', medium: 'medium', small: 'low' }
   useOffer({
-    describe: () => ({ size_filter: Object.keys(sizes).find((k) => sizes[k] === severity),
-      ...(survey.id === SAMPLE && { potholes: items.map((p) => ({ number: p.number, size: SEVERITY[p.severity].toLowerCase(), closest_at_s: p.peak_t, share_of_view_pct: +(p.area * 100).toFixed(1) })) }) }),
+    describe: () => ({ size_filter: Object.keys(sizes).find((k) => sizes[k] === severity) }),
     actions: { filter_potholes: ({ size }) => (size in sizes ? setSeverity(sizes[size]) : { error: 'there is no such size' }) },
   })
   return (

@@ -23,6 +23,7 @@ case "$role" in
   worker)     unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/celery" -A config worker -Q default --pool=threads -c 3 -n worker@%h --without-mingle --without-gossip ;;
   beat)       unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/celery" -A config beat -s "$ROOT/.data/beat" ;;
   manage)     unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/python" manage.py "$@" ;;
+  guide)      cd "$ROOT/backend"; exec "$BIN/python" manage.py export_guide ;;   # from the working copy, not the running release
   test)       export RATE_LIMIT_IP=100000; cd "$ROOT/backend"; exec "$BIN/python" -m pytest "$@" ;;
   *) echo "unknown role: $role" >&2; exit 2 ;;
 esac

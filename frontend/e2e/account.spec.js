@@ -1,12 +1,38 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 
 const video = { name: 'my road.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not really a video') }
 
-test('without a server, uploading explains itself', async ({ page }) => {
+test('without a server, a video is scanned in the browser, kept, and can be removed', async ({ page }) => {
+  test.setTimeout(120000)
   await page.route('**/api/**', (route) => route.fulfill({ status: 404, body: 'no API here' })) // as on a site with no server
   await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Upload your video' }).first().click()
-  await expect(page.getByRole('heading', { name: 'Uploads are not open here yet' })).toBeVisible()
+  await (await chooser).setFiles(fileURLToPath(new URL('./road.mp4', import.meta.url)))
+  await expect(page).toHaveURL(/\/surveys\/[0-9a-f-]{36}$/, { timeout: 20000 })
+  await expect(page.locator('.hole').first()).toBeVisible({ timeout: 90000 })
+  const found = await page.locator('.hole').count()
+  await page.locator('.hole select').first().selectOption('repaired')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download CSV' }).click()
+  expect((await download).suggestedFilename()).toBe('road potholes.csv')
+  await page.reload()
+  await expect(page.locator('.hole')).toHaveCount(found)
+  await expect(page.locator('.hole select').first()).toHaveValue('repaired')
+  await page.getByRole('link', { name: 'All surveys' }).click()
+  await page.getByRole('button', { name: 'Delete road' }).click()
+  await page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByText('No roads surveyed yet')).toBeVisible()
+})
+
+test('a file that is not a video is explained', async ({ page }) => {
+  await page.route('**/api/**', (route) => route.fulfill({ status: 404, body: 'no API here' }))
+  await page.goto('/')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Upload your video' }).first().click()
+  await (await chooser).setFiles(video)
+  await expect(page.getByText('This browser cannot play that kind of video')).toBeVisible()
 })
 
 test('a video picked first is uploaded after registering with a code, and signing out leaves', async ({ page }) => {
