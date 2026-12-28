@@ -7,7 +7,7 @@ import { useLive, useWatch } from '../live.js'
 import Footage from '../parts/Footage.jsx'
 import PotholeList from '../parts/PotholeList.jsx'
 import RoadStrip from '../parts/RoadStrip.jsx'
-import { clock, frameAt } from '../paint.js'
+import { PAINT, clock, drawRing, frameAt, severityOf } from '../paint.js'
 import { Link } from '../router.jsx'
 import { Condition, Counts, Empty, Problem, Skeleton, useToast } from '../ui.jsx'
 
@@ -27,6 +27,24 @@ function Name({ survey, canEdit }) {
 }
 
 // While the detector works, its findings arrive over the socket and appear on the moving footage.
+const light = () => !!onDevice() && matchMedia('(pointer: coarse)').matches
+// On a phone, the pictures the detector is looking at, instead of playing the video a second time while it works.
+function Looking({ survey }) {
+  const canvas = useRef(), [seen, setSeen] = useState(false), { id, width = 16, height = 9 } = survey
+  useLive(useCallback((m) => {
+    if (m.id !== id || m.event !== 'look') return
+    const c = canvas.current, W = m.shot.width, H = m.shot.height
+    if (c) {
+      if (c.width !== W) { c.width = W; c.height = H }
+      const g = c.getContext('2d'); g.drawImage(m.shot, 0, 0)
+      for (const [n, x1, y1, x2, y2] of m.boxes) drawRing(g, n, x1 * W, y1 * H, (x2 - x1) * W, (y2 - y1) * H, PAINT[severityOf((x2 - x1) * (y2 - y1))], 3)
+      setSeen(true)
+    }
+    m.shot.close()
+  }, [id]))
+  return <div className="footage" style={{ aspectRatio: `${width || 16} / ${height || 9}`, '--ratio': (width || 16) / (height || 9) }}>{!seen && <><Skeleton className="cover" /><p className="stage-note">{survey.stage}</p></>}<canvas ref={canvas} aria-label="Road footage" role="img" /></div>
+}
+
 function Scanning({ survey }) {
   const video = useRef(), frames = useRef([]), [n, setN] = useState(0)
   useWatch(survey.id, true)
@@ -38,11 +56,11 @@ function Scanning({ survey }) {
   const pct = Math.round(survey.progress * 100)
   return (
     <div className="scan">
-      {survey.fps > 0 && n > 0 ? <Footage survey={survey} frames={frames.current} videoRef={video} scanning />
+      {light() ? <Looking survey={survey} /> : survey.fps > 0 && n > 0 ? <Footage survey={survey} frames={frames.current} videoRef={video} scanning />
         : <div className="footage" style={{ aspectRatio: '16/9', '--ratio': 16 / 9 }}><Skeleton className="cover" /><p className="stage-note">{survey.stage}</p></div>}
       <div className="scan-bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100" aria-label="Scan progress"><i style={{ transform: `scaleX(${survey.progress})` }} /></div>
       <p className="scan-text"><b>{survey.stage}</b><span>{pct}%{survey.found ? `, ${survey.found} found so far` : ''}</span></p>
-      <p className="muted">{onDevice() ? 'This is running on your device. Keep this tab open until it finishes. The first scan also downloads the detector, about 45 MB.' : 'You can leave this page. The scan carries on without it.'}</p>
+      <p className="muted">{onDevice() ? 'This is running on your device. Keep this page open until it finishes. If it gets closed, open it again and the scan carries on. The first scan also downloads the detector, about 45 MB.' : 'You can leave this page. The scan carries on without it.'}</p>
     </div>
   )
 }
@@ -174,7 +192,7 @@ export default function Survey({ id, user }) {
         </div>}
       </div>
       {done ? <Player survey={s} user={user} />
-        : s.status === 'error' ? <Empty title="This scan failed" action={<Link to="/surveys" className="btn">Go to surveys</Link>}>{s.error}</Empty>
+        : s.status === 'error' ? <Empty title="This scan failed" action={onDevice() ? <button className="btn" onClick={() => onDevice().retry(id)}>Try again</button> : <Link to="/surveys" className="btn">Go to surveys</Link>}>{s.error}</Empty>
           : <Scanning survey={s} />}
     </main>
   )

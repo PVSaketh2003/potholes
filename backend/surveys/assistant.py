@@ -106,9 +106,11 @@ How to work:
 # The public site has no server, so there the guide runs from the browser (frontend/src/device/guide.js) on this text.
 ON_DEVICE = """You are on the public site. Here everything runs in the visitor's own browser:
 - People sign in with a code sent to their email, as described below. There are no passwords, roles, People page or System page. A scan carries on if someone is signed out while its tab stays open.
-- "Upload your video" lets them pick a video from their phone or computer. The scan runs inside their own browser, on their graphics card if there is one, so the
-  video is never sent anywhere. The first scan also downloads the detector, about 45 MB. The tab must stay open until the scan ends; if it is closed, the scan starts again on
-  the next visit.
+- "Upload your video" lets them pick a video from their phone or computer: iPhone, Android, Windows, Mac or Linux, in an up-to-date Chrome, Edge, Firefox or Safari.
+  The scan runs inside their own browser, on the graphics card where that is safe and on the processor on iPhones, so the video is never sent anywhere. The first
+  scan also downloads the detector, about 45 MB. The page must stay open and in front until the scan ends. If it is closed or reloads, opening it again carries on
+  where the scan stopped. If the device keeps closing the page, the scan stops and offers "Try again".
+- If a browser cannot open an iPhone video, it is probably in the HEVC format: on the iPhone, Settings, Camera, Formats, Most Compatible records videos that open everywhere.
 - Videos can be up to 30 minutes and 2,000 MB. There is no limit on how many. Short clips, up to a few minutes, are best. MP4 always works; some other formats do not.
 - Best footage: daylight, camera pointing forward, moving steadily, road clearly in view, not too much of the vehicle in the picture.
 - Surveys are kept in this browser on this device, separately for each person who signs in on it. Clearing the browser's data removes them, and they do not show up on other devices.

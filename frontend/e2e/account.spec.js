@@ -76,7 +76,7 @@ test('a file that is not a video is explained', async ({ page }) => {
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Upload your video' }).first().click()
   await (await chooser).setFiles(video)
-  await expect(page.getByText('This browser cannot play that kind of video')).toBeVisible()
+  await expect(page.getByText('This browser cannot open that kind of video')).toBeVisible()
 })
 
 test('with a server, registering with a code leads to an upload, and signing out leaves', async ({ page }) => {

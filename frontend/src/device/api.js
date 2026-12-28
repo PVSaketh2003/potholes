@@ -1,6 +1,7 @@
 // Stands in for the server on sites that have none: the same paths and answers, worked out in this browser.
 import { ApiError } from '../api.js'
 import { emit } from '../live.js'
+import { player } from './footage.js'
 import { talk } from './guide.js'
 import * as store from './store.js'
 
@@ -70,8 +71,8 @@ const plays = (blob) => new Promise((ok) => {
 
 export async function add({ video, sample }) {
   const blob = sample ? await fetch('/demo/video.mp4').then((r) => r.blob()) : video
-  if (!(await plays(blob))) throw new ApiError('This browser cannot play that kind of video. Save it as an MP4 and try again.', 415)
-  const id = crypto.randomUUID(), s = { id, by: me.id, name: (sample ? 'Sample road' : video.name.replace(/\.[^.]+$/, '')).slice(0, 120) || 'Untitled road', status: 'queued', stage: 'Waiting for its turn', error: '', progress: 0, fps: 0, width: 0, height: 0, duration: 0, score: null, strip_tiles: 0, strip_length: 0, has_annotated: false, created: new Date().toISOString() }
+  if (!(await plays(blob))) throw new ApiError('This browser cannot open that kind of video. iPhone videos are often in a format called HEVC. On the iPhone, choose Settings, Camera, Formats, Most Compatible, or save the video as an MP4 (H.264).', 415)
+  const id = crypto.randomUUID(), s = { tries: 0, id, by: me.id, name: (sample ? 'Sample road' : video.name.replace(/\.[^.]+$/, '')).slice(0, 120) || 'Untitled road', status: 'queued', stage: 'Waiting for its turn', error: '', progress: 0, fps: 0, width: 0, height: 0, duration: 0, score: null, strip_tiles: 0, strip_length: 0, has_annotated: false, created: new Date().toISOString() }
   navigator.storage?.persist?.().catch(() => {})
   s.saved = await store.keep(id, 'video.mp4', blob)
   await store.save(s); waiting.push(id); next()
@@ -86,30 +87,55 @@ async function next() {
 }
 
 const change = async (id, data) => { const s = store.survey(id); if (!s) return; await store.save({ ...s, ...data }); emit({ event: 'changed', id }) }
+const MOST_TRIES = 4 // a scan that is cut off this often without getting any further stops, instead of closing the page forever
+export async function retry(id) {
+  need(id)
+  await change(id, { status: 'queued', stage: 'Waiting for its turn', error: '', tries: 0 })
+  waiting.push(id); next()
+}
+
+// Phones pause and close pages whose screen went dark.
+async function stayBright() {
+  let lock, on = true
+  const get = async () => { if (on && document.visibilityState === 'visible') lock = await navigator.wakeLock?.request('screen').catch(() => null) }
+  document.addEventListener('visibilitychange', get); await get()
+  return () => { on = false; document.removeEventListener('visibilitychange', get); lock?.release().catch(() => {}) }
+}
+
 async function scan(id) {
-  const blob = await store.file(id, 'video.mp4')
-  if (!store.survey(id)) return
+  const blob = await store.file(id, 'video.mp4'), before = store.survey(id)
+  if (!before) return
   if (!blob) return change(id, { status: 'error', error: 'The video is no longer on this device. Add it again.' })
-  await store.forget(id, 'thumbs/'); await store.forget(id, 'strip/')
-  const frames = [], files = []
+  const careful = before.tries || 0
+  if (careful >= MOST_TRIES) return change(id, { status: 'error', error: 'Your device closed this page several times during the scan, which happens when it runs short of memory. Close other apps and tabs and try again, or use a shorter video.' })
+  const resume = await store.file(id, 'state')
+  if (!resume) { await store.forget(id, 'thumbs/'); await store.forget(id, 'strip/') }
+  const frames = resume ? [...resume.frames] : [], files = [], dark = await stayBright(), eyes = {}
   found.set(id, frames)
-  await change(id, { status: 'running', stage: 'Getting the detector ready', progress: 0 })
+  await change(id, { status: 'running', stage: resume ? 'Carrying on where it stopped' : 'Getting the detector ready', progress: resume ? before.progress : 0, tries: careful + 1 })
   worker ||= new Worker(new URL('./scan.worker.js', import.meta.url), { type: 'module' })
   const w = worker, progress = (data) => { const s = store.survey(id); if (s) { Object.assign(s, data); emit({ event: 'progress', id, progress: s.progress, stage: s.stage, found: data.found ?? s.found }) } }
   await new Promise((end) => {
-    const gone = setInterval(() => { if (!store.survey(id)) { clearInterval(gone); end() } }, 500), over = () => { clearInterval(gone); end() }
-    const fail = async (error) => { await change(id, { status: 'error', error }); worker?.terminate(); worker = null; over() }
-    w.onerror = () => fail('The scanner could not start in this browser. Try an up-to-date Chrome, Edge or Safari.')
+    const over = () => { clearInterval(gone); eyes.video?.close(); dark(); end() }, gone = setInterval(() => { if (!store.survey(id)) over() }, 500)
+    const fail = async (error, known) => {
+      w.terminate(); if (worker === w) worker = null
+      if (!known && store.survey(id)?.tries < MOST_TRIES) { waiting.unshift(id); return over() } // once more from the last save, asking less of the device
+      await change(id, { status: 'error', error }); over()
+    }
+    w.onerror = () => fail('The scanner could not start in this browser. Try an up-to-date Chrome, Edge, Firefox or Safari.')
     w.onmessage = async ({ data: m }) => {
       if (!store.survey(id)) return
+      if (m.type === 'ask') { eyes.video ||= player(blob); const answer = await eyes.video.answer(m.what).catch(() => ({})); w.postMessage({ id: m.id, answer }, answer.picture ? [answer.picture] : []) }
       if (m.type === 'stage') progress({ stage: m.stage, progress: m.progress })
       if (m.type === 'start') await change(id, { fps: m.fps, width: m.width, height: m.height, stage: 'Finding potholes' })
-      if (m.type === 'frames') { frames.push(...m.frames); emit({ event: 'detections', id, start: m.start, frames: m.frames }); progress({ progress: m.progress, found: m.found }) }
+      if (m.type === 'frames') { frames.length = Math.min(frames.length, m.start); frames.push(...m.frames); emit({ event: 'detections', id, start: m.start, frames: m.frames }); progress({ progress: m.progress, found: m.found }) }
+      if (m.type === 'look') emit({ event: 'look', id, shot: m.shot, boxes: m.boxes })
       if (m.type === 'file') files.push(store.keep(id, m.name, m.blob))
-      if (m.type === 'failed') fail(m.message)
-      if (m.type === 'done') { await Promise.all(files); await change(id, { ...m.survey, potholes: m.potholes, detections: m.detections, status: 'done', stage: 'Complete', progress: 1, error: '' }); found.delete(id); over() }
+      if (m.type === 'save') { await Promise.all(files.splice(0)); if (await store.keep(id, 'state', m.state)) { const s = store.survey(id); if (s) await store.save({ ...s, progress: m.progress, tries: 0 }) } }
+      if (m.type === 'failed') fail(m.message, m.bad)
+      if (m.type === 'done') { await Promise.all(files); await change(id, { ...m.survey, potholes: m.potholes, detections: m.detections, status: 'done', stage: 'Complete', progress: 1, error: '', tries: 0 }); await store.forget(id, 'state'); found.delete(id); over() }
     }
-    w.postMessage({ file: blob })
+    w.postMessage({ file: blob, resume, careful, preview: matchMedia('(pointer: coarse)').matches })
   })
 }
 

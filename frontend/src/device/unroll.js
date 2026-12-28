@@ -93,13 +93,17 @@ export class Unroller {
   }
 
   shift(px) {
-    const re = new Float64Array(FW * FH), im = new Float64Array(FW * FH), c = [0, 0, 0]
+    this.spare ||= [new Float64Array(FW * FH), new Float64Array(FW * FH)]
+    const [re, im] = this.spare, c = [0, 0, 0]
+    re.fill(0); im.fill(0)
     for (let y = 0, i = 0; y < GH; y++) for (let x = 0; x < GW; x++, i++) { this.sample(px, this.small[i * 2], this.small[i * 2 + 1], c, 0); re[y * FW + x] = (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) * this.window[i] }
     forward(re, im, GH)
     const p = this.prev
-    this.prev = [re, im]
+    this.prev = [re, im]; this.spare = p // the two take turns
     if (!p) return null
-    const cr = new Float64Array(FW * FH), ci = new Float64Array(FW * FH), n = FW * FH
+    this.product ||= [new Float64Array(FW * FH), new Float64Array(FW * FH)]
+    const [cr, ci] = this.product, n = FW * FH
+    cr.fill(0); ci.fill(0)
     for (let y = 0; y < FH; y++) for (let x = 0, i = y * FW; x < HALF; x++, i++) {
       const r = p[0][i] * re[i] + p[1][i] * im[i], q = p[0][i] * im[i] - p[1][i] * re[i], m = Math.sqrt(r * r + q * q) || 1
       cr[i] = r / m; ci[i] = q / m
@@ -121,7 +125,7 @@ export class Unroller {
       let step = s.step
       if (s.response < 0.05 || step < -2 || (this.steps.length > 10 && step > 5 * Math.max(usual, 2))) step = usual // blur, glare or a cut
       this.steps.push(Math.max(step, 0)); this.travel += Math.max(step, 0)
-    }
+    } else if (this.steps.length) this.travel += median(this.steps.slice(-60)) // the first frame after carrying on
     const start = this.travel + DEEP - BAND[1], i = Math.floor(start), f = start - i, rows = BAND[1] - BAND[0]
     this.offsets.push(Math.round((this.travel + DEEP - CENTER - this.origin) * 10) / 10)
     const p = this.patch, acc = this.acc, row = WIDE * 3
@@ -145,6 +149,14 @@ export class Unroller {
     this.acc.copyWithin(0, n * WIDE * 3); this.acc.fill(0, (this.size - n) * WIDE * 3); this.wt.copyWithin(0, n); this.wt.fill(0, this.size - n)
     this.base += n
   }
+
+  // Everything needed to carry on later, and back.
+  save() {
+    let used = this.size
+    while (used > 0 && !this.wt[used - 1]) used--
+    return { travel: this.travel, offsets: this.offsets, steps: this.steps, base: this.base, length: this.length, tiles: this.tiles, acc: this.acc.slice(0, used * WIDE * 3), wt: this.wt.slice(0, used) }
+  }
+  restore({ acc, wt, ...rest }) { Object.assign(this, rest); this.acc.set(acc); this.wt.set(wt) }
 
   moving(fps) { return this.travel >= WIDE && (this.travel / this.offsets.length) * fps >= 75 }
   finish(fps) {
