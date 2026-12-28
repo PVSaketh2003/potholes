@@ -1,4 +1,5 @@
 import json
+import time
 import uuid
 
 from channels.db import database_sync_to_async
@@ -15,11 +16,16 @@ class LiveConsumer(AsyncWebsocketConsumer):
     """One socket per page. It replaces polling: the server speaks only when something changed."""
 
     async def connect(self):
-        self.rooms, self.user = set(), await user_for(self.scope)
+        self.rooms, self.asked, self.user = set(), [], await user_for(self.scope)
         if not self.user:
             return await self.close(code=4401)
         await self.accept()
         await self.enter("staff" if self.user.sees_all else f"user.{self.user.pk}")
+        if self.user.login_room:
+            await self.enter(self.user.login_room)
+
+    async def bye(self, event):
+        await self.close(code=4401)  # signed out
 
     async def enter(self, room):
         self.rooms.add(room)
@@ -35,6 +41,10 @@ class LiveConsumer(AsyncWebsocketConsumer):
         return Survey.objects.visible_to(self.user).filter(pk=pk).exists()
 
     async def receive(self, text_data=None, bytes_data=None):
+        now = time.monotonic()
+        self.asked = [t for t in self.asked if now - t < 60] + [now]
+        if len(self.asked) > 120:  # a page asks once per survey it opens
+            return await self.close(code=4429)
         try:
             message = json.loads(text_data)
             pk = str(uuid.UUID(message["watch"]))

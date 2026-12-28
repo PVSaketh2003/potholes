@@ -1,12 +1,15 @@
 """Sign-in with JSON Web Tokens, kept in cookies that scripts on the page cannot read.
 
-A short access token proves who you are. When it runs out, a longer refresh token quietly gets you a new one,
-but only while its Login row exists, so signing out really ends it.
+A short access token proves who you are. When it runs out, a refresh token quietly gets you a new one, but only while its
+Login row exists, so signing out really ends it. The refresh token lasts five minutes. The page asks for a new one while
+someone is using it, so walking away signs you out. After seven days you sign in again regardless.
 """
 import time
 from datetime import timedelta
 
 import jwt
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.core.cache import cache
@@ -14,6 +17,7 @@ from django.middleware.csrf import rotate_token
 from django.utils import timezone
 from django.utils.functional import SimpleLazyObject
 
+from . import cache as shared
 from .models import Login, User
 
 PREFIX = "" if settings.LOCAL else "__Host-"  # cannot be set or overwritten by a sibling subdomain
@@ -53,10 +57,23 @@ def user_for(request):
     return user or AnonymousUser()
 
 
+def login_of(request):
+    claims = read(request, "access") or read(request, "refresh")
+    return claims["sid"] if claims else ""
+
+
+def extend(request, response):
+    """The person is here: give them another five minutes."""
+    claims = read(request, "refresh")
+    if claims and request.user.is_authenticated and Login.objects.filter(pk=claims["sid"], expires__gt=timezone.now()).exists():
+        set_cookie(response, "refresh", make("refresh", request.user.pk, claims["sid"]))
+    return response
+
+
 def sign_in(request, response, user):
     now = timezone.now()
     user.logins.filter(expires__lt=now).delete()
-    login = Login.objects.create(user=user, expires=now + timedelta(seconds=LIFE["refresh"]))
+    login = Login.objects.create(user=user, expires=now + timedelta(seconds=settings.JWT_SESSION_SECONDS))
     User.objects.filter(pk=user.pk).update(last_login=now)
     for kind in LIFE:
         set_cookie(response, kind, make(kind, user.pk, login.pk))
@@ -71,6 +88,8 @@ def sign_out(request, response):
         if claims:
             Login.objects.filter(pk=claims["sid"]).delete()
             cache.set(f"signed-out:{claims['sid']}", 1, LIFE["access"])  # ends access tokens already handed out
+            room = f"login.{claims['sid']}"
+            shared.attempt(lambda: async_to_sync(get_channel_layer().group_send)(room, {"type": "bye"}))  # and open connections
         response.delete_cookie(PREFIX + kind, samesite="Lax")
         if PREFIX:
             response.cookies[PREFIX + kind]["secure"] = True  # browsers ignore a __Host- cookie without it

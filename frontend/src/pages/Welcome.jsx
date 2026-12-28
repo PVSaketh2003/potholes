@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { SAMPLE, fileUrl, getDetections, getPotholes, getSurvey } from '../api.js'
 import { VIDEOS, hold, problemWith } from '../files.js'
-import Account from '../parts/Account.jsx'
 import { REPO } from '../parts/Credit.jsx'
 import Footage from '../parts/Footage.jsx'
 import RoadStrip from '../parts/RoadStrip.jsx'
+import SignOut from '../parts/SignOut.jsx'
 import { PAINT, ringPath } from '../paint.js'
 import { Link, go } from '../router.jsx'
 import { useNear, useToast } from '../ui.jsx'
@@ -38,11 +38,11 @@ function Finds({ holes }) {
   )
 }
 
-export default function Welcome({ offline, device, maxMb }) {
+export default function Welcome({ user, maxMb }) {
   const survey = useQuery({ queryKey: ['survey', SAMPLE], queryFn: () => getSurvey(SAMPLE), staleTime: Infinity })
   const detections = useQuery({ queryKey: ['detections', SAMPLE], queryFn: () => getDetections(SAMPLE), staleTime: Infinity })
   const holes = useQuery({ queryKey: ['finds'], queryFn: () => getPotholes(SAMPLE, { severity: '' }), staleTime: Infinity })
-  const [asking, setAsking] = useState(location.hash === '#signin' && 'login'), [video, setVideo] = useState(''), picker = useRef(), toast = useToast(), [ready, setReady] = useState(''), onFlat = useCallback(() => setReady('flat'), []), [iron, setIron] = useState(false)
+  const picker = useRef(), toast = useToast(), [ready, setReady] = useState(''), onFlat = useCallback(() => setReady('flat'), []), [iron, setIron] = useState(false)
   const section = useRef(), film = useRef(), veil = useRef(), gauge = useRef(), page = useRef()
   const s = survey.data, d = detections.data, end = useNear(() => setIron(true), !iron)
 
@@ -58,18 +58,15 @@ export default function Welcome({ offline, device, maxMb }) {
     veil.current.style.opacity = Math.max(water, clay); veil.current.style.background = clay > water ? 'var(--clay)' : 'var(--deep)'
     gauge.current.style.opacity = below ? 1 - Math.max(water, clay) : 0
   }, [])
-  const choose = () => (offline ? setAsking('register') : picker.current.click())
+  const choose = () => (user.role === 'viewer' ? toast('Your role can look at surveys, not add them.', 'bad') : picker.current.click())
   const picked = (e) => {
     const files = [...e.target.files], wrong = files.map((f) => problemWith(f, maxMb)).find(Boolean)
     e.target.value = ''
     if (wrong) return toast(wrong, 'bad')
-    if (files.length && device) { hold(files); go('/surveys') } // no account needed: the scan runs right here
-    else if (files.length) { hold(files); setVideo(files.length > 1 ? `${files.length} videos` : files[0].name); setAsking('register') }
+    if (files.length) { hold(files); go('/surveys') } // the surveys page picks them up and opens the scan
   }
-  const close = () => { setAsking(false); setVideo(''); hold([]) }
   const dive = () => { const el = section.current; scrollTo({ top: el.offsetTop + innerHeight * 2.05, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }
 
-  useEffect(() => { const ask = () => setAsking('login'); addEventListener('signin', ask); return () => removeEventListener('signin', ask) }, [])
   // The sample plays while it is on screen.
   useEffect(() => {
     const v = film.current
@@ -90,7 +87,7 @@ export default function Welcome({ offline, device, maxMb }) {
     <main className="land" ref={page}>
       <header className="gate">
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="34" height="34" />Potholes</Link>
-        <div className="row">{device ? <Link to="/surveys" className="btn quiet">Your surveys</Link> : <><button className="btn quiet" onClick={() => setAsking('login')}>Sign in</button><button className="btn quiet" onClick={() => setAsking('register')}>Register</button></>}</div>
+        <nav className="row" data-guide="navigation"><Link to="/surveys" className="btn quiet">Your surveys</Link><SignOut /></nav>
       </header>
 
       <section className={`descent ${ready}`} ref={section}>
@@ -135,7 +132,6 @@ export default function Welcome({ offline, device, maxMb }) {
         <a href={REPO}>Source code on GitHub</a>
       </footer>
       <input ref={picker} type="file" accept={VIDEOS} multiple hidden onChange={picked} />
-      <Account offline={offline} open={!!asking} start={asking || 'login'} video={video} onClose={close} />
     </main>
   )
 }

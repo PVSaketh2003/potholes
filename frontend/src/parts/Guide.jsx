@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, onDevice } from '../api.js'
 import { createSpeaker, startMic } from '../audio.js'
 import { act, video } from '../guide.js'
+import { useAwake } from '../idle.js'
 import { wsBase } from '../live.js'
 import { ringPath } from '../paint.js'
 import { Link, go, usePath } from '../router.jsx'
@@ -44,12 +45,13 @@ function Spray({ mark, onDone }) {
 }
 
 // Gemini Live, on every page. The browser only ever talks to our own server, which holds the key.
-export default function Guide({ user, device, offline, enabled }) {
+export default function Guide({ user, enabled }) {
   const path = usePath(), [open, setOpen] = useState(false), [state, setState] = useState('off'), [mic, setMic] = useState(false)
   const [log, setLog] = useState([]), [text, setText] = useState(''), [error, setError] = useState(''), [mark, setMark] = useState(null)
   const ws = useRef(), speaker = useRef(), micRef = useRef(), box = useRef(), thinking = useRef(false), chain = useRef(Promise.resolve()), role = useRef(), opener = useRef()
   role.current = user?.role
-  const live = !['off', 'connecting'].includes(state), can = (user || device) && enabled && !offline
+  useAwake(state === 'speaking' || state === 'thinking')
+  const live = !['off', 'connecting'].includes(state), can = enabled
 
   const send = (m) => { if (ws.current?.readyState === 1) ws.current.send(JSON.stringify(m)) }
   const append = (who, chunk) => setLog((l) => {
@@ -89,7 +91,7 @@ export default function Guide({ user, device, offline, enabled }) {
   const start = async (first) => {
     setError(''); setLog([]); setState('connecting'); speaker.current = createSpeaker()
     try {
-      const line = device ? await onDevice().talk() : new WebSocket(`${wsBase()}/ws/assistant?ticket=${(await api('/ws-ticket', { method: 'POST' })).ticket}`)
+      const line = onDevice() ? await onDevice().talk() : new WebSocket(`${wsBase()}/ws/assistant?ticket=${(await api('/ws-ticket', { method: 'POST' })).ticket}`)
       if (!speaker.current) return line.close() // ended while connecting
       const s = (ws.current = line)
       s.onopen = () => { if (first) say(first); else listen() }
@@ -157,9 +159,7 @@ export default function Guide({ user, device, offline, enabled }) {
           </div>
           {!can ? (
             <div className="intro">
-              {offline ? <><p>I can talk you through any road, and work the app for you. I need the Potholes server for that, and this site cannot reach it right now.</p><Link to="/sample" className="btn" onClick={shut}>Explore the sample road</Link></>
-                : !user && !device ? <><p>I know every road you upload and everything in this app. Sign in, then talk to me.</p><button className="btn" onClick={() => { shut(); go('/#signin'); setTimeout(() => dispatchEvent(new Event('signin')), 60) }}>Sign in to talk</button></>
-                  : <p>I am not switched on here yet. Everything else works: upload a video and the scan starts by itself.</p>}
+              <p>{user.guest ? 'I know every road you upload and everything in this app. Sign in with your email, then talk to me.' : 'I am not switched on here yet. Everything else works: upload a video and the scan starts by itself.'}</p>
             </div>
           ) : (
             <>

@@ -22,9 +22,8 @@ async function until(test, ms = 6000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) { const v = test(); if (v) return v }
 }
 
-const HOME = { get surveys() { return onDevice() ? '/surveys' : '/' } }
-const PAGES = { sample: '/sample', people: '/people', system: '/system' }
-const named = (path) => path === HOME.surveys ? 'surveys' : path === '/' ? 'the opening page' : Object.keys(PAGES).find((k) => PAGES[k] === path) || (path.startsWith('/surveys/') ? 'one survey' : 'unknown page')
+const PAGES = { home: '/', surveys: '/surveys', sample: '/sample', people: '/people', system: '/system' }
+const named = (path) => Object.keys(PAGES).find((k) => PAGES[k] === path) || (path.startsWith('/surveys/') ? 'one survey' : 'unknown page')
 const screen = () => ({ page: named(location.pathname), ...describe() })
 
 // The sample road is not in anyone's surveys, so its details come from the page.
@@ -41,7 +40,7 @@ const seen = async () => {
 export async function act(name, a, { go, spray, role }) {
   if (name === 'what_is_on_screen') return seen()
   if (name === 'open_page') {
-    const to = PAGES[a.page] || HOME[a.page]
+    const to = PAGES[a.page]
     if (!to) return { error: 'there is no such page' }
     if (['people', 'system'].includes(a.page) && role !== 'admin') return { error: onDevice() ? 'this site does not have that page' : 'only admins can open that page' }
     go(to); await sleep(900)

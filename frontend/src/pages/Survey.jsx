@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { SAMPLE, api, fileUrl, getDetections, getSurvey, onDevice } from '../api.js'
 import { useOffer } from '../guide.js'
+import { useAwake } from '../idle.js'
 import { useLive, useWatch } from '../live.js'
 import Footage from '../parts/Footage.jsx'
 import PotholeList from '../parts/PotholeList.jsx'
@@ -49,6 +50,7 @@ function Scanning({ survey }) {
 function Player({ survey, user }) {
   const video = useRef(), focusRef = useRef(null), clockEl = useRef()
   const [focus, setFocus] = useState(null), [view, setView] = useState('footage'), [playing, setPlaying] = useState(false), [rate, setRate] = useState(1)
+  useAwake(playing)
   const detections = useQuery({ queryKey: ['detections', survey.id], queryFn: () => getDetections(survey.id), staleTime: Infinity })
   const d = detections.data, canEdit = user && (user.role === 'admin' || (user.role === 'inspector' && survey.owner?.id === user.id))
   focusRef.current = focus
@@ -152,7 +154,7 @@ export default function Survey({ id, user }) {
   const q = useQuery({ queryKey: ['survey', id], queryFn: () => getSurvey(id) }), s = q.data
   useEffect(() => { if (s) document.title = `${s.name} | Potholes`; return () => { document.title = 'Potholes' } }, [s?.name])
   useOffer({ describe: () => (s.status === 'done' ? {} : { survey_id: s.id, note: s.status === 'error' ? 'this scan failed' : 'this scan is still running' }) }, !!s && id !== SAMPLE)
-  if (q.isError) return <main className="page">{q.error.status === 404 ? <Empty title="This survey is gone" action={<Link to={onDevice() ? '/surveys' : '/'} className="btn">Go to surveys</Link>}>It was deleted, or it belongs to someone else.</Empty> : <Problem error={q.error} retry={q.refetch} />}</main>
+  if (q.isError) return <main className="page">{q.error.status === 404 ? <Empty title="This survey is gone" action={<Link to="/surveys" className="btn">Go to surveys</Link>}>It was deleted, or it belongs to someone else.</Empty> : <Problem error={q.error} retry={q.refetch} />}</main>
   if (!s) return (
     <main className="page"><div className="head survey-head"><Skeleton width={280} height={40} /></div>
       <div className="desk"><div className="viewer"><Skeleton className="stage" /><Skeleton height={48} /></div><section className="holes"><Skeleton height={36} />{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={68} />)}</section><div className="under"><Skeleton className="strip-wait" /></div></div></main>
@@ -162,7 +164,7 @@ export default function Survey({ id, user }) {
     <main className="page">
       <div className="head survey-head">
         <div>
-          {id !== SAMPLE && <Link to={onDevice() ? '/surveys' : '/'} className="back">All surveys</Link>}
+          {id !== SAMPLE && <Link to="/surveys" className="back">All surveys</Link>}
           <Name survey={s} canEdit={canEdit} />
           {done && <p className="facts"><span data-guide="score"><Condition score={s.score} /></span><span data-guide="counts"><Counts counts={s.counts} /></span></p>}
         </div>
@@ -172,7 +174,7 @@ export default function Survey({ id, user }) {
         </div>}
       </div>
       {done ? <Player survey={s} user={user} />
-        : s.status === 'error' ? <Empty title="This scan failed" action={<Link to={onDevice() ? '/surveys' : '/'} className="btn">Go to surveys</Link>}>{s.error}</Empty>
+        : s.status === 'error' ? <Empty title="This scan failed" action={<Link to="/surveys" className="btn">Go to surveys</Link>}>{s.error}</Empty>
           : <Scanning survey={s} />}
     </main>
   )

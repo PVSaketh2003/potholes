@@ -84,7 +84,7 @@ CELERY_BROKER_URL = f"{REDIS_URL}/1"
 # --- Accounts ---
 AUTH_USER_MODEL = "core.User"
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]  # Argon2id
-JWT_ACCESS_SECONDS, JWT_REFRESH_SECONDS = 15 * 60, 7 * 24 * 3600  # core/tokens.py
+JWT_ACCESS_SECONDS, JWT_REFRESH_SECONDS, JWT_SESSION_SECONDS = 60, 5 * 60, 7 * 24 * 3600  # core/tokens.py. The middle one is how long someone may be away.
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = not LOCAL
 if not LOCAL:  # __Host- cookies cannot be set or overwritten by a sibling subdomain
@@ -127,8 +127,11 @@ RATE_LIMITS = {
     "code": (6, 3600),  # emails to one address
     "mail": (int(env("MAIL_PER_DAY", "400")), 86400),  # Gmail stops an account at about 500 a day
     "assistant": (30, 3600),
+    "ticket": (60, 60),  # live connections opened by one person
     "upload": (int(env("RATE_LIMIT_UPLOAD", "10")), 3600),
 }
+
+MIN_FREE_GB = float(env("MIN_FREE_GB", "3"))  # uploads stop before the disk is full
 
 # --- Jobs ---
 CELERY_TASK_ACKS_LATE = True

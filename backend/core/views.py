@@ -31,11 +31,13 @@ def readyz(request):
     return JsonResponse({"ok": True, "server": settings.SERVER_NAME})
 
 
-@api("GET", public=True)
+@api("GET", "POST", public=True)
 def session(request):
+    """GET: who is here. POST: they are still here."""
     get_token(request)  # sets the CSRF cookie
     user = request.user.public() if request.user.is_authenticated else None
-    return JsonResponse({"user": user, "assistant": bool(settings.GEMINI_API_KEY), "max_upload_mb": settings.MAX_UPLOAD_MB})
+    return tokens.extend(request, JsonResponse({"user": user, "assistant": bool(settings.GEMINI_API_KEY), "max_upload_mb": settings.MAX_UPLOAD_MB,
+                                                "idle_seconds": settings.JWT_REFRESH_SECONDS}))
 
 
 def _email(data):
@@ -91,7 +93,9 @@ def logout(request):
 
 @api("POST")
 def ws_ticket(request):
-    return JsonResponse({"ticket": tickets.issue(request.user)})
+    if over_limit("ticket", request.user.pk):
+        raise ApiError("Too many connections were opened. Wait a minute.", 429)
+    return JsonResponse({"ticket": tickets.issue(request.user, tokens.login_of(request))})
 
 
 @api("GET", roles=[Role.ADMIN])

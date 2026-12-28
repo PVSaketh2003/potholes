@@ -5,23 +5,25 @@ export class ApiError extends Error {
   }
 }
 
-// On a site with no server, this browser does the server's work (src/device). The pages cannot tell the difference.
+// The public site has accounts but no server for videos: there, this browser does that work (src/device). The pages cannot tell the difference.
 let device = null
 export const onDevice = () => device
+const GUEST = 'potholes:guest', isGuest = () => { try { return !!sessionStorage.getItem(GUEST) } catch { return false } }
+export const enterAsGuest = () => { try { sessionStorage.setItem(GUEST, '1') } catch { /* storage is off */ } }
+export const leaveAsGuest = () => { try { sessionStorage.removeItem(GUEST) } catch { /* storage is off */ } }
 export async function getSession() {
-  try { return await api('/session') } catch (e) {
-    if (e.status !== 404) throw e // a server that is down is not the same as no server
-    const d = await import('./device/api.js')
-    await d.begin()
-    device = d
-    return d.route('/session')
-  }
+  const s = await api('/session')
+  if (!s.device) return s
+  if (!s.user && !s.mail && isGuest()) s.user = { id: 'guest', name: 'Guest', email: '', role: 'inspector', guest: true } // only until codes can be emailed
+  if (s.user) { const d = await import('./device/api.js'); await d.enter(s.user); device = d }
+  return s
 }
+const ACCOUNT = /^\/(session|code|verify|login|logout)$/ // always answered by the site itself
 
 const csrf = () => document.cookie.match(/(?:^|; )(?:__Host-)?csrftoken=([^;]+)/)?.[1] || ''
 
 export async function api(path, { method = 'GET', json, signal } = {}) {
-  if (device) return device.route(path, { method, json })
+  if (device && !ACCOUNT.test(path)) return device.route(path, { method, json })
   let res
   try {
     res = await fetch(`/api${path}`, {

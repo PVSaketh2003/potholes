@@ -21,15 +21,32 @@
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy same-origin
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
 		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
 		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' {$WS_SOURCE:ws://localhost:8080 ws://127.0.0.1:8080}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	}
-	request_body {
-		max_size 520MB
-	}
-
 	@app path /api/* /ws/* /readyz
 	handle @app {
+		@upload {
+			method POST
+			path /api/surveys
+		}
+		@other not {
+			method POST
+			path /api/surveys
+		}
+		request_body @upload {
+			max_size 520MB
+		}
+		request_body @other {
+			max_size 100KB
+		}
+		# Ask before reading the file, so only people who may upload can send one.
+		forward_auth @upload {$WEB_SERVERS:127.0.0.1:8101 127.0.0.1:8102} {
+			uri /api/may-upload
+			header_up X-Real-IP {remote_host}
+		}
 		reverse_proxy {$WEB_SERVERS:127.0.0.1:8101 127.0.0.1:8102} {
 			lb_policy round_robin
 			lb_try_duration 4s

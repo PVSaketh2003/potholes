@@ -59,7 +59,7 @@ def serve(pk, name, download_as=None):
     response = HttpResponse()
     del response["Content-Type"]
     response["X-Accel-Redirect"] = f"/{k}"
-    response["Cache-Control"] = "private, max-age=86400"
+    response["Cache-Control"] = "private, no-cache"  # checked with us each time, so nothing opens from the cache after signing out
     if download_as:
         response["Content-Disposition"] = f'attachment; filename="{download_as}"'
     return response

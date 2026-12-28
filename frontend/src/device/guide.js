@@ -8,7 +8,6 @@ const URL_ = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelan
 const STATES = ['open', 'reported', 'repaired', 'dismissed']
 
 const ask = async (options) => { const r = await fetch('/api/guide', { signal: AbortSignal.timeout(12000), ...options }), d = await r.json().catch(() => ({})); if (!r.ok) throw new ApiError(d.error || 'The guide is not available right now.', r.status); return d }
-export const isOn = () => ask().then((d) => !!d.on, () => false)
 
 const here = {
   async list_surveys({ search = '' }) {

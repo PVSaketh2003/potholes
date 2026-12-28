@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 
 // Adds up unexpected layout movement, the same way Core Web Vitals does.
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/**', (route) => route.fulfill({ json: { user: { id: 1, name: 'Asha', email: 'asha@example.com', role: 'inspector' }, max_upload_mb: 500, idle_seconds: 300 } }))
   page.problems = []
   page.on('pageerror', (e) => page.problems.push(e.message))
   await page.addInitScript(() => {

@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/users/<int:pk>", core.user_detail),
     path("api/ops", core.ops),
     path("api/surveys", surveys.surveys),
+    path("api/may-upload", surveys.may_upload),
     path("api/surveys/<uuid:pk>", surveys.survey_detail),
     path("api/surveys/<uuid:pk>/potholes", surveys.potholes),
     path("api/surveys/<uuid:pk>/potholes/<int:number>", surveys.pothole_detail),

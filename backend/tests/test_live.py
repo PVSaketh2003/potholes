@@ -53,3 +53,19 @@ async def test_joining_late_catches_up(person, survey):
     await ws.send_to(text_data=json.dumps({"watch": str(s.pk)}))
     assert json.loads(await ws.receive_from(3))["frames"] == [[7]]
     await ws.disconnect()
+
+
+async def test_signing_out_closes_open_connections(signed_in):
+    c = await sync_to_async(signed_in)()
+    ticket = (await sync_to_async(c.post)("/api/ws-ticket")).json()["ticket"]
+    ws, ok, _ = await dial(ticket=ticket)
+    assert ok
+    await sync_to_async(c.post)("/api/logout")
+    assert (await ws.receive_output(3))["type"] == "websocket.close"
+
+
+async def test_a_flood_of_messages_ends_the_connection(person):
+    ws = (await dial(await sync_to_async(person)()))[0]
+    for _ in range(125):
+        await ws.send_to(text_data="{}")
+    assert (await ws.receive_output(3))["code"] == 4429

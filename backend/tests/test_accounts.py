@@ -162,6 +162,18 @@ def test_the_refresh_token_renews_access(signed_in):
     assert c.get("/api/surveys").status_code == 200
 
 
+def test_five_minutes_away_signs_you_out_and_being_there_does_not(signed_in):
+    c = signed_in()
+    user, login = c.user, Login.objects.get()
+    assert c.cookies["refresh"]["max-age"] == 300
+    c.cookies["refresh"] = tokens.make("refresh", user.pk, login.pk, 5)
+    old = c.cookies["refresh"].value
+    assert c.get("/api/surveys").status_code == 200 and c.cookies["refresh"].value == old  # ordinary requests do not count
+    assert c.post("/api/session").json()["user"] and c.cookies["refresh"].value != old
+    c.cookies["access"], c.cookies["refresh"] = tokens.make("access", user.pk, login.pk, -1), tokens.make("refresh", user.pk, login.pk, -1)
+    assert c.get("/api/surveys").status_code == 401 and c.post("/api/session").json()["user"] is None
+
+
 def test_tokens_are_refused_when_expired_forged_or_swapped(signed_in):
     c = signed_in()
     user, login = c.user, Login.objects.get()

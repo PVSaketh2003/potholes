@@ -158,3 +158,12 @@ def test_report(signed_in, survey):
     s = survey(c.user)
     lines = c.get(f"/api/surveys/{s.pk}/report.csv").text.splitlines()
     assert len(lines) == 4 and lines[1].startswith("1,high,open") and Pothole.objects.count() == 3
+
+
+def test_only_people_who_may_upload_get_past_the_door(client, signed_in, settings):
+    assert client.get("/api/may-upload").status_code == 401
+    assert signed_in(role="viewer").get("/api/may-upload").status_code == 403
+    c = signed_in()
+    assert c.get("/api/may-upload").status_code == 200
+    settings.MIN_FREE_GB = 10 ** 9
+    assert c.get("/api/may-upload").status_code == 507 and c.post("/api/surveys", {"sample": "1"}).status_code == 507

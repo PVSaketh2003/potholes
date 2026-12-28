@@ -170,6 +170,7 @@ def test_facts_are_worked_out_for_the_guide():
     assert [assistant.condition(s) for s in (100, 85, 84, 55, 47, 9, 0)] == ["Good", "Good", "Satisfactory", "Fair", "Poor", "Failed", "Failed"]
 
 
-def test_the_public_guide_is_not_told_about_accounts():
+def test_the_public_guide_is_only_told_what_exists_there():
     text = assistant.about_device()
-    assert "6-digit" not in text and "500 MB" not in text and "Flat road".lower() in text.lower()
+    assert "6-digit" in text and "5 minutes" in text
+    assert not any(x in text for x in ("500 MB", "Use a password", "Roles:", "People, admins"))

@@ -236,7 +236,7 @@ export default function Descent({ section, onDepth, onVeil, onReady, onFlat }) {
       let spraying = false, last = null, nextRip = 0, lastRip = 0, below = false
       const aim = (e) => { const b = el.getBoundingClientRect(); mouse.set(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2); ray.setFromCamera(mouse, camera); return ray.ray.intersectPlane(ground, hit) }
       const ripple = (x, z, w) => { u.uRip.value[nextRip].set(x, z, 0.001, w); nextRip = (nextRip + 1) % 8 }
-      const down = (e) => { if (below || e.button || e.target.closest('a,button,input,dialog') || !aim(e)) return; if (e.pointerType === 'mouse') { spraying = true; e.preventDefault() } last = hit.clone(); puff(hit.x, hit.z, 0.12, 1.3); ripple(hit.x, hit.z, 0.5) }
+      const down = (e) => { if (below || e.button || e.target.closest('a,button,input,dialog,form') || !aim(e)) return; if (e.pointerType === 'mouse') { spraying = true; e.preventDefault() } last = hit.clone(); puff(hit.x, hit.z, 0.12, 1.3); ripple(hit.x, hit.z, 0.5) }
       const move = (e) => {
         if (!aim(e) || below) return
         if (e.timeStamp - lastRip > 130) { lastRip = e.timeStamp; ripple(hit.x, hit.z, 0.24) }
@@ -273,7 +273,7 @@ export default function Descent({ section, onDepth, onVeil, onReady, onFlat }) {
         const h = u.uHole.value, dive = clamp((s - 15) / 108)
         below = s > 123; top.visible = !below; under.visible = below
         if (!below) {
-          const wide = tall ? 5.5 : 9.5, fov = tall ? 46 : 38, k = Math.tan((fov / 2) * (Math.PI / 180)), dist = Math.min(wide / (2 * k * camera.aspect), tall ? 17 : 11), pitch = 1.02
+          const wide = tall ? 5.5 : 9.5, fov = tall ? 46 : 38, k = Math.tan((fov / 2) * (Math.PI / 180)), dist = Math.min(wide / (2 * k * camera.aspect), tall ? 17 : 15), pitch = 1.02
           camera.fov = fov
           to.set(mouse.x * 0.12, 0, tall ? 1.35 : 0.72); from.set(to.x + mouse.x * 0.35, Math.sin(pitch) * dist, to.z + Math.cos(pitch) * dist - mouse.y * 0.15)
           const e = ease(clamp(dive * 1.15)), fallIn = dive ** 2.2

@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { useEffect, useRef, useState } from 'react'
 import { api, fileUrl, onDevice, upload } from '../api.js'
 import { useOffer } from '../guide.js'
+import { useAwake } from '../idle.js'
 import { VIDEOS, claim, problemWith } from '../files.js'
 import { Link, go } from '../router.jsx'
 import { Condition, Counts, Empty, Problem, Skeleton, useDebounced, useNear, useToast } from '../ui.jsx'
@@ -57,6 +58,7 @@ export default function Surveys({ user, maxMb }) {
   const [sending, setSending] = useState([]) // uploads shown before the server has them
   const q = useDebounced(text.trim()), qc = useQueryClient(), toast = useToast(), picker = useRef(), here = useRef(true)
   const canAdd = user.role !== 'viewer'
+  useAwake(sending.length > 0)
 
   const list = useInfiniteQuery({
     queryKey: ['surveys', q, status], initialPageParam: '', getNextPageParam: (p) => p.next || undefined,

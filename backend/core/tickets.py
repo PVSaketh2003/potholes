@@ -9,16 +9,23 @@ from . import cache
 from .models import User
 
 
-def issue(user):
+def issue(user, login=""):
+    """`login` ties the connection to one sign-in, so signing out closes it."""
     ticket = secrets.token_urlsafe(24)
-    cache.client().set(f"ticket:{ticket}", user.pk, ex=30)
+    cache.client().set(f"ticket:{ticket}", f"{user.pk}|{login}", ex=30)
     return ticket
 
 
 @database_sync_to_async
 def _redeem(ticket):
-    pk = cache.client().getdel(f"ticket:{ticket}")
-    return User.objects.using("default").filter(pk=pk, is_active=True).first() if pk else None
+    kept = cache.client().getdel(f"ticket:{ticket}")
+    if not kept:
+        return None
+    pk, login = kept.split("|")
+    user = User.objects.using("default").filter(pk=pk, is_active=True).first()
+    if user:
+        user.login_room = f"login.{login}" if login else None
+    return user
 
 
 async def user_for(scope):

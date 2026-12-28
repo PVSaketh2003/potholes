@@ -2,6 +2,7 @@ import base64
 import binascii
 import csv
 import hashlib
+import shutil
 import time
 import uuid
 from datetime import datetime
@@ -45,7 +46,7 @@ def touch(survey):
 def cached(user, name, build):
     """Skip the cache while a survey is moving: only finished surveys are worth keeping."""
     scope = _scope(user)
-    key = f"{scope}:{_version(scope)}:" + hashlib.sha1(name.encode()).hexdigest()
+    key = f"{scope}:{_version(scope)}:" + hashlib.sha256(name.encode()).hexdigest()
     value = cache.get(key)
     if value is None:
         value, keep = build()
@@ -105,9 +106,22 @@ def surveys(request):
     return JsonResponse(cached(request.user, f"list:{q}:{status}:{raw}", build))
 
 
-def create(request):
+def ready_for_upload(request):
     if request.user.role not in WRITERS:
         raise ApiError("Viewers cannot add surveys. Ask an admin for the inspector role.", 403)
+    if shutil.disk_usage(settings.MEDIA_ROOT if Path(settings.MEDIA_ROOT).exists() else settings.BASE_DIR).free < settings.MIN_FREE_GB * 1024 ** 3:
+        raise ApiError("There is no room for more videos right now. Delete old surveys, or tell an admin.", 507)
+
+
+@api("GET")
+def may_upload(request):
+    """The load balancer asks this before it accepts a large file, so strangers cannot fill the disk."""
+    ready_for_upload(request)
+    return JsonResponse({"ok": True})
+
+
+def create(request):
+    ready_for_upload(request)
     wait = over_limit("upload", request.user.pk)
     if wait:
         raise ApiError(f"Upload limit reached. Try again in {wait // 60 + 1} minutes.", 429)

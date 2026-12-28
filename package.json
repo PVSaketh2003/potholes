@@ -1,0 +1,14 @@
+{
+  "name": "potholes-functions",
+  "private": true,
+  "description": "Packages for the Vercel functions in api/. The site itself is in frontend/.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@vercel/functions": "4.0.8",
+    "jose": "6.3.1",
+    "nodemailer": "11.4.1"
+  }
+}

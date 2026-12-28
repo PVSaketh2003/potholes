@@ -1,40 +1,42 @@
 // Stands in for the server on sites that have none: the same paths and answers, worked out in this browser.
 import { ApiError } from '../api.js'
 import { emit } from '../live.js'
-import { isOn, talk } from './guide.js'
+import { talk } from './guide.js'
 import * as store from './store.js'
 
 export { talk }
 
-export const ME = { id: 'me', name: 'You', email: '', role: 'inspector' }
-const SESSION = { user: null, me: ME, device: true, assistant: false, max_upload_mb: 2000 }
+let me = null // surveys belong to whoever was signed in when they were added
 const BIG = ['potholes', 'detections'], urls = new Map(), found = new Map(), waiting = []
 let worker, busy = null
 
 const counts = (s) => { const live = (s.potholes || []).filter((p) => p.state !== 'dismissed'), of = (k) => live.filter((p) => p.severity === k).length; return { total: live.length, high: of('high'), medium: of('medium'), low: of('low') } }
-const open = (s) => ({ ...Object.fromEntries(Object.entries(s).filter(([k]) => !BIG.includes(k))), counts: counts(s), owner: ME })
-const need = (id) => { const s = store.survey(id); if (!s) throw new ApiError('Not found.', 404); return s }
+const open = (s) => ({ ...Object.fromEntries(Object.entries(s).filter(([k]) => !BIG.includes(k))), counts: counts(s), owner: me })
+const need = (id) => { const s = store.survey(id); if (!s || s.by !== me?.id) throw new ApiError('Not found.', 404); return s }
 export const url = (id, name) => urls.get(`${id}/${name}`)
 async function show(id, names) {
   await Promise.all(names.map(async (name) => { const k = `${id}/${name}`; if (urls.has(k)) return; const blob = await store.file(id, name); if (blob) urls.set(k, URL.createObjectURL(blob)) }))
 }
 const drop = (id, part = '') => { for (const [k, u] of urls) if (k.startsWith(`${id}/${part}`)) { URL.revokeObjectURL(u); urls.delete(k) } }
 
-export async function begin() {
-  await store.begin()
-  for (const s of store.surveys()) if (s.status === 'queued' || s.status === 'running') waiting.push(s.id) // the tab was closed mid-scan
-  waiting.reverse()
+let begun
+export async function enter(user) {
+  await (begun ||= store.begin())
+  if (me?.id === user.id) return
+  me = user
+  if (!user.guest) for (const s of store.surveys()) if (!s.by || s.by === 'guest') await store.save({ ...s, by: user.id }) // made here before anyone could sign in
+  for (const s of mine().reverse()) if (['queued', 'running'].includes(s.status) && s.id !== busy && !waiting.includes(s.id)) waiting.push(s.id) // the tab was closed mid-scan
   next()
 }
+const mine = () => store.surveys().filter((s) => s.by === me?.id)
 
 export async function route(path, { method = 'GET', json } = {}) {
   const [where, query] = path.split('?'), q = new URLSearchParams(query), m = where.match(/^\/surveys(?:\/([0-9a-f-]{36})(?:\/potholes(?:\/(\d+))?)?)?$/)
-  if (where === '/session') return { ...SESSION, assistant: await isOn() }
   if (!m) throw new ApiError('This needs the Potholes server, which this site does not have.', 501)
   const [, id, number] = m
   if (!id) {
     const text = (q.get('q') || '').toLowerCase(), status = q.get('status'), from = Number(q.get('cursor') || 0)
-    const all = store.surveys().filter((s) => s.name.toLowerCase().includes(text) && (!status || (status === 'active' ? ['queued', 'running'].includes(s.status) : s.status === status))), page = all.slice(from, from + 12)
+    const all = mine().filter((s) => s.name.toLowerCase().includes(text) && (!status || (status === 'active' ? ['queued', 'running'].includes(s.status) : s.status === status))), page = all.slice(from, from + 12)
     await Promise.all(page.map((s) => s.status === 'done' && show(s.id, ['poster.webp', 'strip/0.webp'])))
     return { items: page.map(open), next: all.length > from + 12 ? String(from + 12) : null }
   }
@@ -69,7 +71,7 @@ const plays = (blob) => new Promise((ok) => {
 export async function add({ video, sample }) {
   const blob = sample ? await fetch('/demo/video.mp4').then((r) => r.blob()) : video
   if (!(await plays(blob))) throw new ApiError('This browser cannot play that kind of video. Save it as an MP4 and try again.', 415)
-  const id = crypto.randomUUID(), s = { id, name: (sample ? 'Sample road' : video.name.replace(/\.[^.]+$/, '')).slice(0, 120) || 'Untitled road', status: 'queued', stage: 'Waiting for its turn', error: '', progress: 0, fps: 0, width: 0, height: 0, duration: 0, score: null, strip_tiles: 0, strip_length: 0, has_annotated: false, created: new Date().toISOString() }
+  const id = crypto.randomUUID(), s = { id, by: me.id, name: (sample ? 'Sample road' : video.name.replace(/\.[^.]+$/, '')).slice(0, 120) || 'Untitled road', status: 'queued', stage: 'Waiting for its turn', error: '', progress: 0, fps: 0, width: 0, height: 0, duration: 0, score: null, strip_tiles: 0, strip_length: 0, has_annotated: false, created: new Date().toISOString() }
   navigator.storage?.persist?.().catch(() => {})
   s.saved = await store.keep(id, 'video.mp4', blob)
   await store.save(s); waiting.push(id); next()

@@ -71,6 +71,21 @@ case "${1:-up}" in
     MAIL_USER="$address" MAIL_PASSWORD="${password// /}" "$PY/python" "$ROOT/ops/mail.py" "$ROOT/.env"
     restart_web
     echo "Done. Sign-in codes now go out from $address." ;;
+  online) # turns on sign-in codes and the road guide on the public Vercel site, with the mail password and Gemini key saved on this Mac
+    set -a; source "$ROOT/.env"; set +a
+    if [ -z "${EMAIL_HOST_PASSWORD:-}" ]; then "$0" mail; set -a; source "$ROOT/.env"; set +a; fi
+    [ -n "${EMAIL_HOST_PASSWORD:-}" ] || { echo "No mail password was saved, so nothing was changed." >&2; exit 1; }
+    cd "$ROOT"; vercel() { npx --yes vercel "$@"; }
+    put() { printf %s "$2" | vercel env add "$1" production --sensitive --force >/dev/null 2>&1 || { echo "Vercel did not accept $1. Run 'npx vercel login', then try again." >&2; exit 1; }; echo "Saved $1 in Vercel."; }
+    put MAIL_USER "$EMAIL_HOST_USER"; put MAIL_PASSWORD "$EMAIL_HOST_PASSWORD"
+    vercel env ls production 2>/dev/null | grep -q AUTH_SECRET || put AUTH_SECRET "$(openssl rand -hex 32)"
+    if [ -n "${GEMINI_API_KEY:-}" ]; then
+      read -rp "Turn on the road guide too? Visitors who sign in will use your Gemini quota. [Y/n] " yes
+      case "$yes" in [nN]*) ;; *) put GEMINI_API_KEY "$GEMINI_API_KEY" ;; esac
+    fi
+    echo "Restarting the public site with these settings. This takes about a minute."
+    vercel redeploy "${SITE_URL:-potholes-phi.vercel.app}" >/dev/null 2>&1 || { echo "The settings are saved, but the site did not restart. In Vercel, open Deployments and choose Redeploy." >&2; exit 1; }
+    echo "Done. Sign-in codes now work on https://${SITE_URL:-potholes-phi.vercel.app}" ;;
   gemini) # asks for the Gemini key, checks that Google accepts it, saves it in .env and restarts the web servers
     read -rsp "Gemini API key (stays hidden while you type): " key; echo
     NEW_KEY="${key// /}" "$PY/python" "$ROOT/ops/gemini.py" "$ROOT/.env"

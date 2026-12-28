@@ -50,7 +50,7 @@ SURVEY = ("STRING", "The survey's id, from list_surveys. Never say it aloud.")
 BROWSER = [
     _fn("what_is_on_screen", "What the person is looking at now: page, survey, video time, chosen pothole, filters. "
         "Use it before answering about 'this' road, page or pothole."),
-    _fn("open_page", "Go to a page.", page=["surveys", "sample", "people", "system"]),
+    _fn("open_page", "Go to a page.", page=["home", "surveys", "sample", "people", "system"]),
     _fn("open_survey", "Open one survey.", survey_id=SURVEY),
     _fn("point_at", "Scroll to a part of the page and spray a pink ring around it, to show where it is. "
         "Use it while explaining how to do something.", target=SPOTS),
@@ -100,24 +100,24 @@ How to work:
 
 # The public site has no server, so there the guide runs from the browser (frontend/src/device/guide.js) on this text.
 ON_DEVICE = """You are on the public site. Here everything runs in the visitor's own browser:
-- There are no accounts: no signing in, registering, emails, codes or roles. Anyone can upload. If someone is waiting for a code or wants to sign in, tell them it is not needed here.
+- People sign in with a code sent to their email, as described below. There are no passwords, roles, People page or System page. A scan carries on if someone is signed out while its tab stays open.
 - "Upload your video" lets them pick a video from their phone or computer. The scan runs inside their own browser, on their graphics card if there is one, so the
   video is never sent anywhere. The first scan also downloads the detector, about 45 MB. The tab must stay open until the scan ends; if it is closed, the scan starts again on
   the next visit.
 - Videos can be up to 30 minutes and 2,000 MB. There is no limit on how many. Short clips, up to a few minutes, are best. MP4 always works; some other formats do not.
 - Best footage: daylight, camera pointing forward, moving steadily, road clearly in view, not too much of the vehicle in the picture.
-- Surveys are kept in this browser on this device. Clearing the browser's data removes them, and they do not show up on other devices.
+- Surveys are kept in this browser on this device, separately for each person who signs in on it. Clearing the browser's data removes them, and they do not show up on other devices.
 - The first scan of a 20 second clip takes about a minute on a good laptop, with the detector's download. Phones and older computers take longer; how much was not measured.
 - "Download video" makes the marked video in the browser, so it takes a moment.
-- Pages: the opening page, "Your surveys", a survey, and the sample road. Nothing else.
+- Pages: sign in, home, Surveys, a survey, and the sample road. Nothing else.
 """
 
 
 def about_device():
     """What is known about the app, without the parts that only exist with a server."""
-    parts = [p for p in ABOUT.split("\n# ") if not p.startswith("Accounts")]
-    lines = [line for line in "\n# ".join(parts).split("\n") if not line.startswith(("- People, admins", "- System, admins", "The site is React", "The same app also runs", "MP4, MOV", "# Uploading"))]
-    return "\n".join(lines).replace("- Surveys, which is home once signed in:", '- "Your surveys":').replace(', "Explore a real road", "Sign in" and "Register"', ', "Explore a real road" and "Your surveys"')
+    skip = ("- People, admins", "- System, admins", "Roles:", "The site is React", "The same app also runs", "MP4, MOV", "# Uploading")
+    text = "\n".join(line for line in ABOUT.split("\n") if not line.startswith(skip))
+    return text.replace(' The first admin account does have one and uses "Use a password".', "")
 
 
 def describe(p):
@@ -201,9 +201,16 @@ class AssistantConsumer(AsyncWebsocketConsumer):
         if problem:
             await self.emit("error", message=problem)
             return await self.close()
+        if self.user.login_room:
+            await self.channel_layer.group_add(self.user.login_room, self.channel_name)
         self.task = asyncio.create_task(self.run())
 
+    async def bye(self, event):
+        await self.close(code=4401)  # signed out
+
     async def disconnect(self, code):
+        if getattr(self, "user", None) and self.user.login_room:
+            await self.channel_layer.group_discard(self.user.login_room, self.channel_name)
         for task in (self.task, *self.jobs):
             if task:
                 task.cancel()
