@@ -4,7 +4,7 @@ Upload dashcam footage and get every pothole outlined, sized, and placed on one 
 
 ## Run it on a Mac
 
-Needs Postgres 16, Redis, Caddy, ffmpeg, Node 22 and Python 3.13 (`brew install postgresql@16 redis caddy ffmpeg node python@3.13`), and trained weights at `yolo26s_potholes/weights/best.pt`.
+Needs Postgres 16, Redis, Caddy, ffmpeg, Node 22 and Python 3.13 (`brew install postgresql@16 redis caddy ffmpeg node python@3.13`), and trained weights at `yolo26s_potholes/weights/best.pt`. With `yolo26s.pt` in the project folder too, vehicles and people are no longer mistaken for potholes.
 
 ```bash
 python3.13 -m venv backend/.venv

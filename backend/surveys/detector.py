@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 from django.conf import settings
 
+from . import sanity
 from .unroll import Unroller
 
 
@@ -58,7 +59,8 @@ def load():
     if not Path(settings.MODEL_PATH).exists():
         raise RuntimeError(f"Detector weights are missing: {settings.MODEL_PATH}")
     device = "mps" if torch.backends.mps.is_available() else 0 if torch.cuda.is_available() else "cpu"
-    return YOLO(settings.MODEL_PATH), device  # a fresh instance per video, so tracker ids start clean
+    objects = YOLO(settings.OBJECT_MODEL_PATH) if Path(settings.OBJECT_MODEL_PATH).exists() else None
+    return YOLO(settings.MODEL_PATH), objects, device  # fresh instances per video, so tracker ids start clean
 
 
 def severity(area):
@@ -67,7 +69,7 @@ def severity(area):
 
 def scan(video, out, on_start, on_frames, alive):
     """Detect every frame. `on_frames(start, frames, progress)` fires a few times a second."""
-    model, device = load()
+    model, objects, device = load()
     cap = cv2.VideoCapture(str(video))
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 0
@@ -77,7 +79,7 @@ def scan(video, out, on_start, on_frames, alive):
     half = {} if device == "cpu" else {"quantize": 16}
     road = Unroller(width, height)
     frames, tracks, sent, last_push = [], {}, 0, time.monotonic()
-    poster = None
+    poster, solid, look_every = None, [], max(round(fps / 6), 1)
     while True:
         ok, frame = cap.read()
         if not ok:
@@ -86,16 +88,23 @@ def scan(video, out, on_start, on_frames, alive):
         result = model.track(frame, persist=True, tracker="bytetrack.yaml", conf=.25, imgsz=512, device=device,
                              verbose=False, **half)[0]
         road.add(frame)
+        if objects and len(frames) % look_every == 0:
+            seen = objects.predict(frame, conf=.25, imgsz=512, device=device, verbose=False, **half)[0]
+            solid = [b for b, c in zip(seen.boxes.xyxyn.tolist(), seen.boxes.cls.tolist()) if seen.names[int(c)] in sanity.SOLID]
         boxes = []
         if result.boxes is not None and result.boxes.id is not None:
             for tid, n, px, conf in zip(result.boxes.id.int().tolist(), result.boxes.xyxyn.tolist(),
                                         result.boxes.xyxy.tolist(), result.boxes.conf.tolist()):
                 x1, y1, x2, y2 = n
+                cover = sanity.covered(n, solid)
                 boxes.append([tid, *(round(v, 4) for v in n), round(conf, 3)])
                 area = (x2 - x1) * (y2 - y1)
-                tr = tracks.setdefault(tid, {"first": t, "hits": 0, "cut": 0, "area": 0, "conf": 0, "near": 1e9, "strip": None})
+                tr = tracks.setdefault(tid, {"first": t, "hits": 0, "boxes": [], "cover": [], "area": 0, "conf": 0, "near": 1e9, "strip": None})
                 tr.update(last=t, hits=tr["hits"] + 1, conf=max(tr["conf"], conf))
-                tr["cut"] += y2 > .985
+                tr["boxes"].append((t, *n))
+                tr["cover"].append(cover)
+                if cover > .7:
+                    boxes.pop()  # do not flash it on the live view either
                 spot, away = road.locate(px)
                 away += 400 if y2 > .985 else 0  # prefer boxes not cut off by the frame
                 if spot and away < tr["near"]:
@@ -125,7 +134,10 @@ def scan(video, out, on_start, on_frames, alive):
 
 def finish(out, frames, tracks, road, poster, fps):
     # Drop one- and two-frame flickers, merge repeats, then number the rest in the order you meet them.
-    tracks = {k: v for k, v in tracks.items() if v["hits"] >= 3 and not (road.moving(fps) and part_of_vehicle(v, fps))}
+    tracks = {k: v for k, v in tracks.items() if v["hits"] >= 3}
+    height, width = poster.shape[:2]
+    for k in sanity.reject(tracks, road.moving(fps), width / height):
+        del tracks[k]
     same = merge_repeats(tracks)
     kept = sorted(tracks, key=lambda k: tracks[k]["peak"])
     number = {old: n for n, old in enumerate(kept, 1)}
@@ -167,11 +179,6 @@ def finish(out, frames, tracks, road, poster, fps):
     (out / "detections.json").write_bytes(payload)
     (out / "detections.json.br").write_bytes(brotli.compress(payload, quality=9))
     return {"rows": rows, "duration": duration, "score": score, "strip_tiles": len(tiles), "strip_length": length}
-
-
-def part_of_vehicle(track, fps):
-    """A pothole slides off the bottom of the view in a moment. A mirror or bonnet sits on that edge."""
-    return track["cut"] > .5 * fps and track["cut"] > .6 * track["hits"]
 
 
 def merge_repeats(tracks):

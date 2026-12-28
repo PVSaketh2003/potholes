@@ -7,7 +7,7 @@ export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
 APP="$ROOT/.data/current"; [ -e "$APP" ] || APP="$ROOT"   # a deployed release, or the working copy
 BIN="$ROOT/backend/.venv/bin"
 # State and weights stay in the project folder, whichever release is running.
-export BACKUP_DIR="${BACKUP_DIR:-$ROOT/.data/backups}" MODEL_PATH="${MODEL_PATH:-$ROOT/yolo26s_potholes/weights/best.pt}" MEDIA_ROOT="${MEDIA_ROOT:-$ROOT/.data/media}"
+export BACKUP_DIR="${BACKUP_DIR:-$ROOT/.data/backups}" MODEL_PATH="${MODEL_PATH:-$ROOT/yolo26s_potholes/weights/best.pt}" OBJECT_MODEL_PATH="${OBJECT_MODEL_PATH:-$ROOT/yolo26s.pt}" MEDIA_ROOT="${MEDIA_ROOT:-$ROOT/.data/media}"
 role="$1"; shift || true
 export SERVER_NAME="$role" TRACE_FILE="$ROOT/.data/logs/traces-$role.jsonl"
 case "$role" in

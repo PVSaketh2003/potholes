@@ -8,6 +8,7 @@ x-app: &app
     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
     MEDIA_ROOT: /media
     MODEL_PATH: /weights/best.pt
+    OBJECT_MODEL_PATH: /weights/yolo26s.pt
     BACKUP_DIR: /backups
     PG_BIN: /usr/bin
   volumes: ["media:/media", "backups:/backups", "./yolo26s_potholes/weights:/weights:ro"]

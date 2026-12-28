@@ -143,6 +143,7 @@ PG_BIN = env("PG_BIN", "")
 
 # --- Detector and assistant ---
 MODEL_PATH = env("MODEL_PATH", str(ROOT / "yolo26s_potholes/weights/best.pt"))
+OBJECT_MODEL_PATH = env("OBJECT_MODEL_PATH", str(ROOT / "yolo26s.pt"))  # knows vehicles and people
 SAMPLE_VIDEO = env("SAMPLE_VIDEO", str(ROOT / "frontend/public/demo/video.mp4"))
 GEMINI_API_KEY = env("GEMINI_API_KEY", "")  # server only: never sent to the browser
 GEMINI_LIVE_MODEL = env("GEMINI_LIVE_MODEL", "gemini-4-live")
