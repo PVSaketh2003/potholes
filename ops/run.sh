@@ -15,7 +15,8 @@ case "$role" in
   pg-replica) until "$PG_BIN/pg_isready" -q -h 127.0.0.1 -p "$PG_PORT"; do sleep .3; done
               exec "$PG_BIN/postgres" -D "$ROOT/.data/pg-replica" -p "$PG_REPLICA_PORT" ;;
   redis)      exec redis-server --port "$REDIS_PORT" --bind 127.0.0.1 --requirepass "$REDIS_PASSWORD" --dir "$ROOT/.data/redis" --appendonly yes --maxmemory 512mb --maxmemory-policy volatile-lru ;;
-  caddy)      export SITE_ROOT="$APP/frontend/dist"; exec caddy run --config "$ROOT/ops/Caddyfile" --adapter caddyfile ;;
+  caddy)      [ -e "$ROOT/.data/site" ] || ln -sfn "$APP/frontend/dist" "$ROOT/.data/site"   # deploys move this link, so the balancer never restarts
+              export SITE_ROOT="$ROOT/.data/site"; exec caddy run --config "$ROOT/ops/Caddyfile" --adapter caddyfile ;;
   web1|web2)  cd "$APP/backend"; port=$([ "$role" = web1 ] && echo 8101 || echo 8102)
               exec "$BIN/python" -m uvicorn config.asgi:application --host 127.0.0.1 --port "$port" --no-access-log --timeout-graceful-shutdown 8 --ws-max-size 2000000 ;;
   scanner)    unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/celery" -A config worker -Q scan --pool=solo -n scanner@%h --without-mingle --without-gossip ;;
