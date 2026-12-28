@@ -1,12 +1,14 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { SAMPLE, api, fileUrl, getDetections, getPotholes, getSurvey } from '../api.js'
+import { SAMPLE, fileUrl, getDetections, getPotholes, getSurvey } from '../api.js'
+import { VIDEOS, hold, problemWith } from '../files.js'
+import Account from '../parts/Account.jsx'
 import { REPO } from '../parts/Credit.jsx'
 import Footage from '../parts/Footage.jsx'
 import RoadStrip from '../parts/RoadStrip.jsx'
 import { PAINT, ringPath } from '../paint.js'
 import { Link } from '../router.jsx'
-import { useNear } from '../ui.jsx'
+import { useNear, useToast } from '../ui.jsx'
 
 const Descent = lazy(() => import('../parts/Descent.jsx'))
 const Cover = lazy(() => import('../parts/Cover.jsx'))
@@ -18,41 +20,6 @@ const STORY = [
   ['A gap opens underneath', 'The surface still looks fine. It is now a thin lid with nothing holding it up.'],
   ['Then the lid breaks', 'That is the hole you swerve around. Film the drive, and this app marks it for you.'],
 ]
-
-function Account({ offline, open, onClose }) {
-  const [mode, setMode] = useState('login'), [error, setError] = useState(null), [busy, setBusy] = useState(false), ref = useRef()
-  const qc = useQueryClient(), isNew = mode === 'signup'
-  useEffect(() => { if (open) ref.current.showModal(); else ref.current.close() }, [open])
-  const submit = async (e) => {
-    e.preventDefault()
-    setBusy(true); setError(null)
-    try {
-      const { user } = await api(`/${mode}`, { method: 'POST', json: Object.fromEntries(new FormData(e.currentTarget)) })
-      qc.setQueryData(['session'], (s) => ({ ...s, user }))
-      qc.invalidateQueries({ queryKey: ['session'] })
-    } catch (err) { setError(err); setBusy(false) }
-  }
-  return (
-    <dialog ref={ref} className="account" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} aria-label="Sign in">
-      {offline ? <div className="form">
-        <h2>Accounts are not open here yet</h2>
-        <p>Uploading and scanning need a server with a graphics card, and this site is not connected to one. The sample road works fully.</p>
-        <div className="row"><Link to="/sample" className="btn">Explore the sample road</Link><button className="btn quiet" onClick={onClose}>Close</button></div>
-      </div> : (
-        <form className="form" onSubmit={submit} key={mode}>
-          <h2>{isNew ? 'Create an account' : 'Sign in'}</h2>
-          {isNew && <label>Name<input name="name" autoComplete="name" required maxLength="80" /></label>}
-          <label>Email<input name="email" type="email" autoComplete="email" required aria-invalid={error?.field === 'email'} /></label>
-          <label>Password<input name="password" type="password" autoComplete={isNew ? 'new-password' : 'current-password'} required minLength={isNew ? 10 : undefined} aria-invalid={error?.field === 'password'} />
-            {isNew && <small>At least 10 characters</small>}</label>
-          <p className="error" role="alert">{error?.message}</p>
-          <button className="btn wide" disabled={busy}>{busy ? 'One moment' : isNew ? 'Create account' : 'Sign in'}</button>
-          <p className="swap">{isNew ? 'Already have an account?' : 'New here?'} <button type="button" className="link" onClick={() => { setMode(isNew ? 'login' : 'signup'); setError(null) }}>{isNew ? 'Sign in' : 'Create an account'}</button></p>
-        </form>
-      )}
-    </dialog>
-  )
-}
 
 // Each pothole the app found, cut out of the footage like a core sample.
 function Finds({ holes }) {
@@ -71,12 +38,12 @@ function Finds({ holes }) {
   )
 }
 
-export default function Welcome({ offline }) {
+export default function Welcome({ offline, maxMb }) {
   const survey = useQuery({ queryKey: ['survey', SAMPLE], queryFn: () => getSurvey(SAMPLE), staleTime: Infinity })
   const detections = useQuery({ queryKey: ['detections', SAMPLE], queryFn: () => getDetections(SAMPLE), staleTime: Infinity })
   const holes = useQuery({ queryKey: ['finds'], queryFn: () => getPotholes(SAMPLE, { severity: '' }), staleTime: Infinity })
-  const [asking, setAsking] = useState(location.hash === '#signin'), [ready, setReady] = useState(''), onFlat = useCallback(() => setReady('flat'), []), [iron, setIron] = useState(false)
-  const section = useRef(), video = useRef(), veil = useRef(), gauge = useRef(), page = useRef()
+  const [asking, setAsking] = useState(location.hash === '#signin' && 'login'), [video, setVideo] = useState(''), picker = useRef(), toast = useToast(), [ready, setReady] = useState(''), onFlat = useCallback(() => setReady('flat'), []), [iron, setIron] = useState(false)
+  const section = useRef(), film = useRef(), veil = useRef(), gauge = useRef(), page = useRef()
   const s = survey.data, d = detections.data, end = useNear(() => setIron(true), !iron)
 
   const onDepth = useCallback((cm, layer) => {
@@ -91,11 +58,19 @@ export default function Welcome({ offline }) {
     veil.current.style.opacity = Math.max(water, clay); veil.current.style.background = clay > water ? 'var(--clay)' : 'var(--deep)'
     gauge.current.style.opacity = below ? 1 - Math.max(water, clay) : 0
   }, [])
+  const choose = () => (offline ? setAsking('register') : picker.current.click())
+  const picked = (e) => {
+    const files = [...e.target.files], wrong = files.map((f) => problemWith(f, maxMb)).find(Boolean)
+    e.target.value = ''
+    if (wrong) return toast(wrong, 'bad')
+    if (files.length) { hold(files); setVideo(files.length > 1 ? `${files.length} videos` : files[0].name); setAsking('register') }
+  }
+  const close = () => { setAsking(false); setVideo(''); hold([]) }
   const dive = () => { const el = section.current; scrollTo({ top: el.offsetTop + innerHeight * 2.05, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }
 
   // The sample plays while it is on screen.
   useEffect(() => {
-    const v = video.current
+    const v = film.current
     if (!v || !d || matchMedia('(prefers-reduced-motion: reduce)').matches) return
     v.loop = true
     const io = new IntersectionObserver(([e]) => (e.isIntersecting ? v.play().catch(() => {}) : v.pause()), { threshold: 0.4 })
@@ -113,7 +88,7 @@ export default function Welcome({ offline }) {
     <main className="land" ref={page}>
       <header className="gate">
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="34" height="34" />Potholes</Link>
-        <button className="btn quiet" onClick={() => setAsking(true)}>Sign in</button>
+        <div className="row"><button className="btn quiet" onClick={() => setAsking('login')}>Sign in</button><button className="btn quiet" onClick={() => setAsking('register')}>Register</button></div>
       </header>
 
       <section className={`descent ${ready}`} ref={section}>
@@ -125,8 +100,8 @@ export default function Welcome({ offline }) {
         <div className="flow">
           <div className="hero">
             <h1><span className="sr">Potholes. </span>See what your road is hiding</h1>
-            <p>Film a drive on your phone. Get back a map of its potholes.</p>
-            <div className="row"><Link to="/sample" className="btn big">Explore a real road</Link><button className="btn big quiet" onClick={dive}>Go down the hole</button></div>
+            <p>Film a drive on your phone, upload it, and get back a map of its potholes.</p>
+            <div className="row"><button className="btn big" onClick={choose}>Upload your video</button><Link to="/sample" className="btn big quiet">Explore a real road</Link><button className="link dive" onClick={dive}>Go down the hole</button></div>
             <p className="tip-spray">Drag on the road to spray it</p>
           </div>
           <div className="gap" />
@@ -141,15 +116,15 @@ export default function Welcome({ offline }) {
             <h2>{s ? <>{s.counts.total} potholes.<br />{Math.round(s.duration)} seconds of road.</> : <>One clip.<br />One marked road.</>}</h2>
             <p>This is a real clip, filmed from a motorbike. The app outlined each hole, then laid the whole road out flat below. Drag it.</p>
           </div>
-          <div className="found-film">{s && d ? <Footage survey={s} detections={d} frames={d.frames} videoRef={video} /> : <span className="skeleton" style={{ aspectRatio: '1/1' }} />}</div>
+          <div className="found-film">{s && d ? <Footage survey={s} detections={d} frames={d.frames} videoRef={film} /> : <span className="skeleton" style={{ aspectRatio: '1/1' }} />}</div>
         </div>
-        {s && d ? <RoadStrip survey={s} detections={d} videoRef={video} /> : <span className="skeleton strip-wait" />}
+        {s && d ? <RoadStrip survey={s} detections={d} videoRef={film} /> : <span className="skeleton strip-wait" />}
       </section>
 
       <section className="shelf">
         <div className="rise"><h2>Pick one up</h2><p>Every hole gets a number, a size and its place on the road.</p></div>
         {holes.data ? <Finds holes={holes.data.items} /> : <div className="finds-wait" />}
-        <Link to="/sample" className="btn big">Explore this road</Link>
+        <div className="row"><button className="btn big" onClick={choose}>Upload your video</button><Link to="/sample" className="btn big quiet">Explore this road</Link></div>
       </section>
 
       <footer className="bottom" ref={end}>
@@ -157,7 +132,8 @@ export default function Welcome({ offline }) {
         <p className="made">Designed and built by <b>PV Sairam Saketh</b></p>
         <a href={REPO}>Source code on GitHub</a>
       </footer>
-      <Account offline={offline} open={asking} onClose={() => setAsking(false)} />
+      <input ref={picker} type="file" accept={VIDEOS} multiple hidden onChange={picked} />
+      <Account offline={offline} open={!!asking} start={asking || 'login'} video={video} onClose={close} />
     </main>
   )
 }

@@ -94,7 +94,7 @@ class RateLimit:
         if request.path.startswith("/api/"):
             ip = client_ip(request)
             wait = over_limit("ip", ip)
-            if not wait and request.method == "POST" and request.path in ("/api/login", "/api/signup"):
+            if not wait and request.method == "POST" and request.path in ("/api/code", "/api/verify", "/api/login"):
                 wait = over_limit("auth", ip)
             if wait:
                 response = error(f"Too many requests. Try again in {wait} seconds.", 429)

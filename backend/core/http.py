@@ -89,4 +89,4 @@ def server_error(request):
 
 
 def csrf_failure(request, reason=""):
-    return error("Your session expired. Reload the page and try again.", 403)
+    return error("Your sign-in expired. Reload the page and try again.", 403)

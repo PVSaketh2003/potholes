@@ -12,7 +12,11 @@ backend/.venv/bin/pip install -r backend/requirements-worker.txt -r backend/requ
 ./ops/stack.sh up        # first run creates .env with fresh secrets, both databases and the admin account
 ```
 
-Open http://localhost:8080. The admin sign-in is `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`.
+Open http://localhost:8080.
+
+People register and sign in with a 6-digit code sent to their email. To turn that on, make an [app password](https://myaccount.google.com/apppasswords) for the Gmail account that should send the codes (it needs 2-step verification), then run `./ops/stack.sh mail`. Other mail servers work through `EMAIL_HOST` and `EMAIL_PORT`. Gmail allows about 500 emails a day.
+
+The first admin signs in with "Use a password": `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`.
 `./ops/stack.sh status`, `logs web1`, `restart scanner` and `down` do what they say. For live frontend editing, run `npm run dev` in `frontend/` (port 5180).
 
 ## How it fits together
@@ -29,6 +33,8 @@ browser ── Caddy (load balancer, site files, video) ──┬── web1 ─
 | Live updates instead of polling | `backend/surveys/consumers.py`, `frontend/src/live.js` |
 | Primary and replica, with failover for reads | `backend/core/router.py` |
 | Caching, and running without Redis | `backend/core/cache.py` |
+| Emailed sign-in codes: hashed, 10 minutes, 5 tries, one use | `backend/core/codes.py` |
+| JWT sign-in in HttpOnly cookies: 15-minute access, 7-day refresh that signing out revokes | `backend/core/tokens.py` |
 | Roles: admin, inspector (own surveys), viewer (read only) | `backend/surveys/views.py`, `backend/core/http.py` |
 | Rate limits, request ids, brotli | `backend/core/middleware.py` |
 | Circuit breakers | `backend/core/breaker.py` |

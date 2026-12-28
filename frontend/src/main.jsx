@@ -7,7 +7,7 @@ import './styles.css'
 import { SAMPLE, api } from './api.js'
 import { connect, disconnect, useLive } from './live.js'
 import { Link, go, usePath } from './router.jsx'
-import { Empty, Skeleton, ToastProvider } from './ui.jsx'
+import { Empty, Skeleton, ToastProvider, useToast } from './ui.jsx'
 import Credit from './parts/Credit.jsx'
 import Welcome from './pages/Welcome.jsx'
 import Surveys from './pages/Surveys.jsx'
@@ -30,8 +30,13 @@ class Boundary extends Component {
 }
 
 function Shell({ user, children }) {
-  const path = usePath(), qc = useQueryClient()
-  const leave = async () => { await api('/logout', { method: 'POST' }).catch(() => {}); disconnect(); qc.clear(); go('/') ; qc.invalidateQueries({ queryKey: ['session'] }) }
+  const path = usePath(), qc = useQueryClient(), toast = useToast()
+  const leave = async () => {
+    try { await api('/logout', { method: 'POST' }) } catch (e) { return toast(`You are still signed in. ${e.message}`, 'bad') }
+    disconnect(); go('/')
+    qc.setQueryData(['session'], (d) => ({ ...d, user: null }))
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' })
+  }
   const nav = [['/', 'Surveys'], ...(user?.role === 'admin' ? [['/people', 'People'], ['/system', 'System']] : [])]
   return (
     <>
@@ -72,7 +77,7 @@ function App() {
   const id = path.match(/^\/surveys\/([0-9a-f-]{36})$/)?.[1]
   if (path === '/sample') return <Shell user={user}><Survey key={SAMPLE} id={SAMPLE} /></Shell>
   if (session.isPending) return <><header className="top"><span className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Potholes</span></header><main className="page"><Skeleton height={44} width={260} /><div className="grid"><Skeleton height={330} /><Skeleton height={330} /><Skeleton height={330} /></div></main></>
-  if (!user) return <Welcome offline={session.isError} />
+  if (!user) return <Welcome offline={session.isError} maxMb={session.data?.max_upload_mb} />
   return (
     <Shell user={user}>
       <Suspense fallback={<main className="page"><Skeleton height={44} width={220} /><Skeleton height={320} /></main>}>

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import certifi
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -29,7 +30,7 @@ ALLOWED_ORIGINS = env("ALLOWED_ORIGINS", "http://localhost:8080,http://127.0.0.1
 CSRF_TRUSTED_ORIGINS = ALLOWED_ORIGINS
 
 INSTALLED_APPS = [
-    "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.sessions", "django.contrib.postgres",
+    "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.postgres",
     "channels", "core", "surveys",
 ]
 MIDDLEWARE = [
@@ -38,10 +39,9 @@ MIDDLEWARE = [
     "core.middleware.Brotli",
     "core.middleware.ReadYourWrites",
     "core.middleware.RateLimit",
-    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "core.tokens.JwtAuth",
 ]
 ROOT_URLCONF = "config.urls"
 ASGI_APPLICATION = "config.asgi.application"
@@ -84,24 +84,26 @@ CELERY_BROKER_URL = f"{REDIS_URL}/1"
 # --- Accounts ---
 AUTH_USER_MODEL = "core.User"
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]  # Argon2id
-AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator", "OPTIONS": {"min_length": 10}},
-    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
-    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
-]
-SESSION_ENGINE = "django.contrib.sessions.backends.cached_db"
-SESSION_COOKIE_AGE = 60 * 60 * 24 * 7
-SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = CSRF_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = not LOCAL
+JWT_ACCESS_SECONDS, JWT_REFRESH_SECONDS = 15 * 60, 7 * 24 * 3600  # core/tokens.py
+CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SECURE = not LOCAL
 if not LOCAL:  # __Host- cookies cannot be set or overwritten by a sibling subdomain
-    SESSION_COOKIE_NAME, CSRF_COOKIE_NAME = "__Host-session", "__Host-csrftoken"
+    CSRF_COOKIE_NAME = "__Host-csrftoken"
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_HSTS_SECONDS = 31536000
 CSRF_FAILURE_VIEW = "core.http.csrf_failure"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
+
+# --- Email: sign-in codes go out over SMTP. Gmail needs an app password, not the account password ---
+EMAIL_HOST = env("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_PORT = int(env("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = flag("EMAIL_USE_TLS", "1")
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", "")
+EMAIL_TIMEOUT = 10
+os.environ.setdefault("SSL_CERT_FILE", certifi.where())  # Python from python.org on a Mac trusts no one by default
+DEFAULT_FROM_EMAIL = f"Potholes <{EMAIL_HOST_USER}>"
 
 # --- Files: a shared folder on one machine, or any S3-compatible bucket across many ---
 MEDIA_ROOT = env("MEDIA_ROOT", str(ROOT / ".data/media"))
@@ -118,10 +120,12 @@ MAX_VIDEO_SECONDS = int(env("MAX_VIDEO_SECONDS", "1800"))
 DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024
 
-# --- Limits per minute: (requests, window seconds) ---
+# --- Limits: (requests, window seconds) ---
 RATE_LIMITS = {
     "ip": (int(env("RATE_LIMIT_IP", "600")), 60),
     "auth": (int(env("RATE_LIMIT_AUTH", "10")), 60),
+    "code": (6, 3600),  # emails to one address
+    "mail": (int(env("MAIL_PER_DAY", "400")), 86400),  # Gmail stops an account at about 500 a day
     "upload": (int(env("RATE_LIMIT_UPLOAD", "10")), 3600),
 }
 

@@ -1,11 +1,19 @@
 """Tests use a real Postgres test database and their own throwaway Redis, never the running app's data."""
 import pytest
 from django.conf import settings
-from django.test import Client
+from django.http import HttpResponse
+from django.test import Client, RequestFactory
 
 from . import isolate
 
 PASSWORD = "wet-gravel-shoulder-41"
+
+
+def enter(client, user):
+    """Sign a test client in the way the site does, with the two token cookies."""
+    from core import tokens
+    client.cookies.update(tokens.sign_in(RequestFactory().get("/"), HttpResponse(), user).cookies)
+    return client
 
 
 def pytest_sessionstart(session):
@@ -36,8 +44,7 @@ def signed_in(person):
     def make(role="inspector", name=None):
         c = Client()
         c.user = person(role, name)
-        c.force_login(c.user)
-        return c
+        return enter(c, c.user)
     return make
 
 

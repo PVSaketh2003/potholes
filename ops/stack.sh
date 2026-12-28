@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the whole system on this Mac: ./ops/stack.sh up | down | status | logs <name> | restart <name>
+# Runs the whole system on this Mac: ./ops/stack.sh up | down | status | logs <name> | restart <name> | mail
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; export ROOT
 D="$ROOT/.data"; PY="$ROOT/backend/.venv/bin"
@@ -27,6 +27,8 @@ MEDIA_ROOT=$D/media
 ADMIN_EMAIL=admin@potholes.local
 ADMIN_PASSWORD=$(secret)
 GEMINI_API_KEY=
+EMAIL_HOST_USER=
+EMAIL_HOST_PASSWORD=
 ENV
     echo "Created .env with fresh secrets. The admin sign-in is in there."
   fi
@@ -55,6 +57,16 @@ case "${1:-up}" in
   down) ctl shutdown ;;
   status) ctl status ;;
   restart) shift; ctl restart "$@" ;;
+  mail) # asks for the Gmail app password, checks that Gmail accepts it, saves it in .env and restarts the web servers
+    set -a; source "$ROOT/.env"; set +a
+    read -rp "Gmail address that sends the codes [${EMAIL_HOST_USER:-}]: " address; address="${address:-${EMAIL_HOST_USER:-}}"
+    read -rsp "App password for it (stays hidden while you type): " password; echo
+    MAIL_USER="$address" MAIL_PASSWORD="${password// /}" "$PY/python" "$ROOT/ops/mail.py" "$ROOT/.env"
+    for i in 1 2; do
+      ctl restart web$i >/dev/null
+      for _ in $(seq 40); do curl -fsS -o /dev/null -H 'Host: localhost' "http://127.0.0.1:810$i/readyz" 2>/dev/null && break; sleep .5; done
+    done
+    echo "Done. Sign-in codes now go out from $address." ;;
   logs) tail -n "${3:-60}" -f "$D/logs/$2.log" ;;
-  *) echo "usage: stack.sh up|down|status|restart <name>|logs <name>" >&2; exit 2 ;;
+  *) echo "usage: stack.sh up|down|status|restart <name>|logs <name>|mail" >&2; exit 2 ;;
 esac

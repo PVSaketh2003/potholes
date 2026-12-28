@@ -29,6 +29,6 @@ else:
             time.sleep(0.05)
     REDIS_URL = f"redis://127.0.0.1:{port}"
 os.environ.update(REDIS_URL=REDIS_URL, LOCAL="1", MEDIA_ROOT=f"{TMP}/media", BACKUP_DIR=f"{TMP}/backups",
-                  GEMINI_API_KEY="test-gemini-key", ALLOWED_HOSTS="localhost,127.0.0.1,testserver",
+                  GEMINI_API_KEY="test-gemini-key", EMAIL_HOST_USER="road@example.com", EMAIL_HOST_PASSWORD="test-mail-password", ALLOWED_HOSTS="localhost,127.0.0.1,testserver",
                   TRACE_FILE=f"{TMP}/traces.jsonl")
 os.environ.pop("DATABASE_REPLICA_URL", None)  # failover is unit tested, and rehearsed live by ops/drill.sh

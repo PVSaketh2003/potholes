@@ -4,7 +4,6 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib import auth
-from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import IntegrityError, connection, transaction
@@ -12,7 +11,7 @@ from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 
-from . import breaker, cache, router, telemetry, tickets
+from . import breaker, cache, codes, router, telemetry, tickets, tokens
 from .http import ApiError, api, body, error, text
 from .middleware import over_limit
 from .models import Role, User
@@ -49,26 +48,32 @@ def _email(data):
 
 
 @api("POST", public=True)
-def signup(request):
+def code(request):
+    """Registering and signing in start the same way: a code goes to the address."""
     data = body(request)
-    email, name, password = _email(data), text(data, "name", 80), data.get("password")
-    if not isinstance(password, str) or len(password) > 200:
-        raise ApiError("Enter a password.", field="password")
-    try:
-        validate_password(password, User(email=email, name=name))
-    except ValidationError as exc:
-        raise ApiError(" ".join(exc.messages), field="password")
-    try:
-        with transaction.atomic():
-            user = User.objects.create_user(email, password, name=name)
-    except IntegrityError:
-        raise ApiError("That email already has an account. Sign in instead.", 409, field="email")
-    auth.login(request, user)
-    return JsonResponse({"user": user.public()}, status=201)
+    return JsonResponse(codes.send(_email(data), text(data, "name", 80, required=False)))
+
+
+@api("POST", public=True)
+def verify(request):
+    data = body(request)
+    email = _email(data)
+    name = codes.check(email, "".join(text(data, "code", 20).split()))
+    user, status = User.objects.filter(email=email).first(), 200
+    if not user:  # the code proved the address is theirs
+        try:
+            with transaction.atomic():
+                user, status = User.objects.create_user(email, None, name=name or email.split("@")[0][:80]), 201
+        except IntegrityError:
+            user = User.objects.get(email=email)
+    if not user.is_active:
+        raise ApiError("This account is turned off. Ask an admin.", 403)
+    return tokens.sign_in(request, JsonResponse({"user": user.public()}, status=status), user)
 
 
 @api("POST", public=True)
 def login(request):
+    """Password sign-in, for accounts that have one (the first admin does)."""
     data = body(request)
     email, password = _email(data), data.get("password")
     if over_limit("auth", f"account:{email}"):
@@ -76,14 +81,12 @@ def login(request):
     user = auth.authenticate(request, email=email, password=password if isinstance(password, str) else "")
     if not user:
         raise ApiError("That email and password do not match.", 401)
-    auth.login(request, user)
-    return JsonResponse({"user": user.public()})
+    return tokens.sign_in(request, JsonResponse({"user": user.public()}), user)
 
 
 @api("POST", public=True)
 def logout(request):
-    auth.logout(request)
-    return JsonResponse({"ok": True})
+    return tokens.sign_out(request, JsonResponse({"ok": True}))
 
 
 @api("POST")

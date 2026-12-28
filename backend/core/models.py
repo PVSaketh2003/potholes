@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.db import models
 
@@ -32,3 +34,11 @@ class User(AbstractBaseUser):
 
     def public(self):
         return {"id": self.pk, "email": self.email, "name": self.name, "role": self.role}
+
+
+class Login(models.Model):
+    """One signed-in browser. Deleting the row stops its refresh token from working."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="logins")
+    created = models.DateTimeField(auto_now_add=True)
+    expires = models.DateTimeField()
