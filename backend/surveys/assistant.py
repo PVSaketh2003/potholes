@@ -80,7 +80,7 @@ class AssistantConsumer(AsyncWebsocketConsumer):
             f"estimated road condition {survey.score}/100.\n{lines}")
 
     async def run(self, survey, holes):
-        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        client = genai.Client(api_key=settings.GEMINI_API_KEY, http_options={"api_version": "v1beta"})  # v1 has no live API
         config = {
             "response_modalities": ["AUDIO"],
             "system_instruction": self.instructions(survey, holes),
