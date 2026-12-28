@@ -79,7 +79,7 @@ const WALL_F = `${COMMON}
 varying vec3 vW; uniform sampler2D uD; uniform vec3 uTorch;
 vec4 stones(vec2 p){ vec2 i=floor(p),f=fract(p); float a=9.,b=9.; vec2 at=vec2(0.),id=vec2(0.); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 o=vec2(x,y),k=i+o; vec2 r=o+.5+.72*(vec2(h1(k),h1(k+19.7))-.5)-f; float m=dot(r,r)*(.75+.7*h1(k+5.)); if(m<a){ b=a; a=m; at=r; id=k; } else if(m<b) b=m; } return vec4(at,sqrt(b)-sqrt(a),h1(id+2.3)); }
 void main(){
-  float ang=atan(vW.z,vW.x); vec2 s=vec2(ang*${SHAFT.toFixed(1)},vW.y);
+  float ang=atan(vW.x,-vW.z); vec2 s=vec2(ang*${SHAFT.toFixed(1)},vW.y);
   float y=vW.y+(vn(vec2(s.x*.9,3.))-.5)*.55+(vn(vec2(s.x*3.,8.))-.5)*.16;
   float k0=step(-3.2,y), k1=step(-5.9,y)*(1.-k0), k2=step(-8.3,y)*(1.-k0-k1), k3=step(-9.1,y)*(1.-k0-k1-k2), k4=1.-k0-k1-k2-k3;
   float scale=k0*7.+k1*3.6+k2*1.75+k3*6.5+k4*1.5;
@@ -91,7 +91,7 @@ void main(){
   vec3 grout=k0*vec3(.012)+k1*vec3(.016)+k2*vec3(.055,.045,.036)+k3*vec3(.33,.235,.12)+k4*clay;
   vec3 alb=mix(grout,stone*(.72+.5*t.g),rock)*(.75+.4*t.r);
   float edge=1.; for(int i=0;i<4;i++){ float l=i==0?-3.2:i==1?-5.9:i==2?-8.3:-9.1; edge*=mix(.35,1.,smoothstep(0.,.07,abs(y-l))); } alb*=edge;
-  vec3 N0=-normalize(vec3(vW.x,0.,vW.z)), T=vec3(-sin(ang),0.,cos(ang));
+  vec3 N0=-normalize(vec3(vW.x,0.,vW.z)), T=vec3(cos(ang),0.,sin(ang));
   vec2 b=-w.xy*rock*1.5*gap; b-=q*1.6; vec3 N=normalize(N0+T*b.x+vec3(0.,b.y,0.));
   float seep=smoothstep(.60,.78,vn(vec2(s.x*2.6,s.y*.22+4.)))*(1.-k4*.5); alb*=1.-.45*seep;
   vec3 Lv=uTorch-vW; float dist=length(Lv); vec3 L=Lv/dist,V=normalize(cameraPosition-vW);
@@ -157,8 +157,8 @@ function depthAt(y) {
   return [100, 4]
 }
 
-export default function Descent({ section, onDepth, onVeil, onReady }) {
-  const host = useRef(), out = useRef({}); out.current = { onDepth, onVeil, onReady }
+export default function Descent({ section, onDepth, onVeil, onReady, onFlat }) {
+  const host = useRef(), out = useRef({}); out.current = { onDepth, onVeil, onReady, onFlat }
 
   useEffect(() => {
     const el = host.current, area = section.current
@@ -167,7 +167,7 @@ export default function Descent({ section, onDepth, onVeil, onReady }) {
     const begin = async () => {
       await document.fonts.load(`900 100px ${FACE}`, 'POTHLES').catch(() => {})
       if (dead) return
-      try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }) } catch { return }
+      try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: true }) } catch { out.current.onFlat(); return } // no graphics card: keep the still picture
       let ratio = Math.min(devicePixelRatio, 1.75)
       renderer.setPixelRatio(ratio); renderer.setClearColor('#0c0d0f')
       const scene = new THREE.Scene(), top = new THREE.Group(), under = new THREE.Group(), camera = new THREE.PerspectiveCamera(38, 1, 0.02, 80)
@@ -256,14 +256,16 @@ export default function Descent({ section, onDepth, onVeil, onReady }) {
       }
       const ro = new ResizeObserver(resize); ro.observe(el); resize()
 
-      let seen = true, s = null, before = performance.now(), slow = 0, began = 0, count = 0
+      let seen = true, s = null, before = performance.now(), slow = 0, began = 0, count = 0, heavy = 0
       const io = new IntersectionObserver(([x]) => { seen = x.isIntersecting }); io.observe(area)
       const from = new THREE.Vector3(), to = new THREE.Vector3(), look = new THREE.Vector3(), over = new THREE.Vector3()
       const frame = (now) => {
         if (!seen) { before = now; return }
         const dt = Math.min((now - before) / 1000, 0.1); before = now
-        const H = el.clientHeight, goal = still ? 0 : (-area.getBoundingClientRect().top / H) * 100 // in hundredths of a screen
-        s = s === null ? goal : s + (goal - s) * (1 - Math.exp(-dt * 9)); began ||= now
+        const H = el.clientHeight, at = (-area.getBoundingClientRect().top / H) * 100 // in hundredths of a screen
+        // With reduced motion there is no dive: cut straight from layer to layer.
+        const goal = !still ? at : at < 120 ? 0 : 205 + 110 * Math.max(0, Math.min(3, Math.round((at - 205) / 110)))
+        s = s === null || still ? goal : s + (goal - s) * (1 - Math.exp(-dt * 9)); began ||= now
         u.uT.value = still ? 4 : now / 1000
         for (const r of u.uRip.value) if (r.w) { r.z += dt; if (r.z > 2.6) r.w = 0 }
         if (ringDone < 230) ringTo(still ? 1 : clamp((now - began - 700) / 1500))
@@ -281,14 +283,15 @@ export default function Descent({ section, onDepth, onVeil, onReady }) {
         } else {
           const y = mix(0.4, FLOOR, clamp((s - 123) / 477)), a = yawAt(y); camera.fov = tall ? 58 : 45
           camera.position.set(-Math.sin(a) * 1.35, y + 0.25, Math.cos(a) * 1.35); look.set(Math.sin(a), y + 0.05, -Math.cos(a)); camera.up.set(0, 1, 0); camera.lookAt(look)
-          const reach = tall ? 0.55 : 1.25, sway = tall ? 0 : Math.sin(now / 1900) * 0.12
+          const reach = tall ? 0.55 : 1.25, sway = tall || still ? 0 : Math.sin(now / 1900) * 0.12
           torch.set(mouse.x * reach + sway + (tall ? 0 : 0.35), mouse.y * 0.95 + 0.1, -1.35).applyQuaternion(camera.quaternion).add(camera.position); lamp.position.copy(torch)
-          for (let i = 1; i < drops.length; i += 3) { drops[i] -= dt * (2.4 + (i % 7) * 0.3); if (drops[i] < y - 4) drops[i] = y + 4 } dropGeo.attributes.position.needsUpdate = true
+          for (let i = 1; i < drops.length && !still; i += 3) { drops[i] -= dt * (2.4 + (i % 7) * 0.3); if (drops[i] < y - 4) drops[i] = y + 4 } dropGeo.attributes.position.needsUpdate = true
           out.current.onDepth(...depthAt(y))
         }
         out.current.onVeil(Math.max(clamp((s - 104) / 17) * (s <= 123 ? 1 : clamp((139 - s) / 14)), 0), clamp((s - 572) / 26), below)
         camera.updateProjectionMatrix(); renderer.render(scene, camera)
         if (++count === 2) out.current.onReady()
+        if (count > 2 && count < 60 && dt >= 0.1 && ++heavy === 8) { out.current.onFlat(); out.current.onVeil(0, 0, false); cleanup(); return } // far too slow: the still picture is better
         // Keep it smooth on slower machines by drawing fewer pixels.
         if (count > 40) { slow = slow * 0.95 + (dt > 0.024 ? 1 : 0) * 0.05; if (slow > 0.6 && ratio > 0.8) { ratio = Math.max(0.75, ratio * 0.8); renderer.setPixelRatio(ratio); resize(); slow = 0 } }
       }

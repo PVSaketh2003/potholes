@@ -7,5 +7,5 @@ const target = process.env.API || 'http://127.0.0.1:8080'
 export default defineConfig({
   plugins: [react(), compression({ include: /\.(js|css|html|svg|json)$/, threshold: 600, algorithms: [defineAlgorithm('brotliCompress'), defineAlgorithm('gzip')] })],
   server: { port: 5180, proxy: { '/api': { target }, '/ws': { target: target.replace('http', 'ws'), ws: true } } },
-  build: { chunkSizeWarningLimit: 900 },
+  build: { chunkSizeWarningLimit: 900, assetsInlineLimit: 0 } // the content security policy refuses embedded fonts,
 })

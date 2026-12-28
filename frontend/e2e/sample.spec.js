@@ -41,3 +41,20 @@ test('the 3D road draws', async ({ page }) => {
   await page.getByRole('button', { name: 'Road in 3D' }).click()
   await expect(page.locator('.road3d canvas')).toBeVisible({ timeout: 15000 })
 })
+
+test('the opening scene draws, and the page ends with who made it', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('.descent.ready canvas')).toBeVisible({ timeout: 15000 })
+  await page.locator('.bottom').scrollIntoViewIfNeeded()
+  await expect(page.locator('.made')).toHaveText('Designed and built by PV Sairam Saketh')
+  await expect(page.locator('.iron canvas')).toBeVisible({ timeout: 15000 })
+})
+
+test('a pothole on the shelf opens the sample at that pothole', async ({ page }) => {
+  await page.goto('/')
+  const third = page.locator('.finds a').nth(2)
+  await third.scrollIntoViewIfNeeded()
+  await third.click()
+  await expect(page).toHaveURL(/\/sample#3$/)
+  await expect(page.locator('.hole.on')).toContainText('Pothole 3')
+})

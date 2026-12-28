@@ -9,7 +9,7 @@ BIN="$ROOT/backend/.venv/bin"
 # State and weights stay in the project folder, whichever release is running.
 export BACKUP_DIR="${BACKUP_DIR:-$ROOT/.data/backups}" MODEL_PATH="${MODEL_PATH:-$ROOT/yolo26s_potholes/weights/best.pt}" OBJECT_MODEL_PATH="${OBJECT_MODEL_PATH:-$ROOT/yolo26s.pt}" MEDIA_ROOT="${MEDIA_ROOT:-$ROOT/.data/media}"
 role="$1"; shift || true
-export SERVER_NAME="$role" TRACE_FILE="$ROOT/.data/logs/traces-$role.jsonl"
+export DEMO_DIR="$ROOT/frontend/public/demo" SERVER_NAME="$role" TRACE_FILE="$ROOT/.data/logs/traces-$role.jsonl"
 case "$role" in
   pg-primary) exec "$PG_BIN/postgres" -D "$ROOT/.data/pg-primary" -p "$PG_PORT" ;;
   pg-replica) until "$PG_BIN/pg_isready" -q -h 127.0.0.1 -p "$PG_PORT"; do sleep .3; done

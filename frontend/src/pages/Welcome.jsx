@@ -75,7 +75,7 @@ export default function Welcome({ offline }) {
   const survey = useQuery({ queryKey: ['survey', SAMPLE], queryFn: () => getSurvey(SAMPLE), staleTime: Infinity })
   const detections = useQuery({ queryKey: ['detections', SAMPLE], queryFn: () => getDetections(SAMPLE), staleTime: Infinity })
   const holes = useQuery({ queryKey: ['finds'], queryFn: () => getPotholes(SAMPLE, { severity: '' }), staleTime: Infinity })
-  const [asking, setAsking] = useState(location.hash === '#signin'), [ready, setReady] = useState(false), [iron, setIron] = useState(false)
+  const [asking, setAsking] = useState(location.hash === '#signin'), [ready, setReady] = useState(''), onFlat = useCallback(() => setReady('flat'), []), [iron, setIron] = useState(false)
   const section = useRef(), video = useRef(), veil = useRef(), gauge = useRef(), page = useRef()
   const s = survey.data, d = detections.data, end = useNear(() => setIron(true), !iron)
 
@@ -116,9 +116,9 @@ export default function Welcome({ offline }) {
         <button className="btn quiet" onClick={() => setAsking(true)}>Sign in</button>
       </header>
 
-      <section className={`descent ${ready ? 'ready' : ''}`} ref={section}>
+      <section className={`descent ${ready}`} ref={section}>
         <div className="scene">
-          <Suspense fallback={null}><Descent section={section} onDepth={onDepth} onVeil={onVeil} onReady={() => setReady(true)} /></Suspense>
+          <Suspense fallback={null}><Descent section={section} onDepth={onDepth} onVeil={onVeil} onReady={() => setReady('ready')} onFlat={onFlat} /></Suspense>
           <div className="veil" ref={veil} />
           <div className="gauge-deep" ref={gauge} aria-hidden="true"><i /><p><span><b>0</b> cm down</span><em>Surface</em></p></div>
         </div>

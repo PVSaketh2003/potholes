@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from django.conf import settings
@@ -18,7 +19,7 @@ class Command(BaseCommand):
 
     def handle(self, survey, **_):
         s = Survey.objects.with_counts().get(pk=survey, status="done")
-        out = Path(settings.ROOT) / "frontend/public/demo"
+        out = Path(os.environ.get("DEMO_DIR") or Path(settings.ROOT) / "frontend/public/demo")  # the working copy, not a deployed release
         names = ["poster.webp", "detections.json", "video.mp4"]
         names += [f"strip/{i}.webp" for i in range(s.strip_tiles)] + [f"thumbs/{p.number}.webp" for p in s.potholes.all()]
         for old in [*out.glob("strip/*"), *out.glob("thumbs/*")]:
