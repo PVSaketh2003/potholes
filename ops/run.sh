@@ -6,6 +6,8 @@ set -a; source "$ROOT/.env"; set +a
 export OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES
 APP="$ROOT/.data/current"; [ -e "$APP" ] || APP="$ROOT"   # a deployed release, or the working copy
 BIN="$ROOT/backend/.venv/bin"
+# State and weights stay in the project folder, whichever release is running.
+export BACKUP_DIR="${BACKUP_DIR:-$ROOT/.data/backups}" MODEL_PATH="${MODEL_PATH:-$ROOT/yolo26s_potholes/weights/best.pt}" MEDIA_ROOT="${MEDIA_ROOT:-$ROOT/.data/media}"
 role="$1"; shift || true
 export SERVER_NAME="$role" TRACE_FILE="$ROOT/.data/logs/traces-$role.jsonl"
 case "$role" in
@@ -18,7 +20,7 @@ case "$role" in
               exec "$BIN/python" -m uvicorn config.asgi:application --host 127.0.0.1 --port "$port" --no-access-log --timeout-graceful-shutdown 8 --ws-max-size 2000000 ;;
   scanner)    unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/celery" -A config worker -Q scan --pool=solo -n scanner@%h --without-mingle --without-gossip ;;
   worker)     unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/celery" -A config worker -Q default --pool=threads -c 3 -n worker@%h --without-mingle --without-gossip ;;
-  beat)       unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/celery" -A config beat ;;
+  beat)       unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/celery" -A config beat -s "$ROOT/.data/beat" ;;
   manage)     unset DATABASE_REPLICA_URL; cd "$APP/backend"; exec "$BIN/python" manage.py "$@" ;;
   test)       export RATE_LIMIT_IP=100000; cd "$ROOT/backend"; exec "$BIN/python" -m pytest "$@" ;;
   *) echo "unknown role: $role" >&2; exit 2 ;;
