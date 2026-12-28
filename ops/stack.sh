@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# Runs the whole system on this Mac: ./ops/stack.sh up | down | status | logs <name> | restart <name> | mail
+# Runs the whole system on this Mac: ./ops/stack.sh up | down | status | logs <name> | restart <name> | mail | gemini
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; export ROOT
 D="$ROOT/.data"; PY="$ROOT/backend/.venv/bin"
 export SOCK="/tmp/potholes-$(id -u).sock"
 ctl() { "$PY/supervisorctl" -c "$ROOT/ops/supervisord.conf" "$@"; }
 secret() { python3 -c 'import secrets;print(secrets.token_urlsafe(32))'; }
+
+restart_web() { # one at a time, so the site stays up
+  for i in 1 2; do
+    ctl restart web$i >/dev/null
+    for _ in $(seq 40); do curl -fsS -o /dev/null -H 'Host: localhost' "http://127.0.0.1:810$i/readyz" 2>/dev/null && break; sleep .5; done
+  done
+}
 
 first_run() {
   mkdir -p "$D"/{logs,media,redis,backups}; chmod 700 "$D"
@@ -62,11 +69,13 @@ case "${1:-up}" in
     read -rp "Gmail address that sends the codes [${EMAIL_HOST_USER:-}]: " address; address="${address:-${EMAIL_HOST_USER:-}}"
     read -rsp "App password for it (stays hidden while you type): " password; echo
     MAIL_USER="$address" MAIL_PASSWORD="${password// /}" "$PY/python" "$ROOT/ops/mail.py" "$ROOT/.env"
-    for i in 1 2; do
-      ctl restart web$i >/dev/null
-      for _ in $(seq 40); do curl -fsS -o /dev/null -H 'Host: localhost' "http://127.0.0.1:810$i/readyz" 2>/dev/null && break; sleep .5; done
-    done
+    restart_web
     echo "Done. Sign-in codes now go out from $address." ;;
+  gemini) # asks for the Gemini key, checks that Google accepts it, saves it in .env and restarts the web servers
+    read -rsp "Gemini API key (stays hidden while you type): " key; echo
+    NEW_KEY="${key// /}" "$PY/python" "$ROOT/ops/gemini.py" "$ROOT/.env"
+    restart_web
+    echo "Done. The road guide uses the new key." ;;
   logs) tail -n "${3:-60}" -f "$D/logs/$2.log" ;;
-  *) echo "usage: stack.sh up|down|status|restart <name>|logs <name>|mail" >&2; exit 2 ;;
+  *) echo "usage: stack.sh up|down|status|restart <name>|logs <name>|mail|gemini" >&2; exit 2 ;;
 esac

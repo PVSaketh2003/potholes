@@ -182,8 +182,11 @@ def potholes(request, pk):
 
 @api("PATCH", roles=WRITERS)
 def pothole_detail(request, pk, number):
+    return JsonResponse(set_state(request, pk, number, body(request).get("state")).public())
+
+
+def set_state(request, pk, number, state):
     s = visible(request, pk, write=True)
-    state = body(request).get("state")
     if state not in Pothole.State.values:
         raise ApiError("Pick a valid state.")
     p = get_object_or_404(Pothole, survey=s, number=number)
@@ -191,7 +194,7 @@ def pothole_detail(request, pk, number):
     p.save(update_fields=["state"])
     touch(s)
     live.publish(s, "pothole", number=number, state=state)
-    return JsonResponse(p.public())
+    return p
 
 
 @api("GET")

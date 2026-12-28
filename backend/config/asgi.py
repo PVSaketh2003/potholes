@@ -17,6 +17,6 @@ application = ProtocolTypeRouter({
     "http": django_app,
     "websocket": URLRouter([
         path("ws/live", LiveConsumer.as_asgi()),
-        path("ws/assistant/<uuid:pk>", AssistantConsumer.as_asgi()),
+        path("ws/assistant", AssistantConsumer.as_asgi()),
     ]),
 })

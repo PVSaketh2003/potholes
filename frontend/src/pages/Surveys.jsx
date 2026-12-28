@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { api, fileUrl, upload } from '../api.js'
+import { useOffer } from '../guide.js'
 import { VIDEOS, claim, problemWith } from '../files.js'
 import { Link, go } from '../router.jsx'
 import { Condition, Counts, Empty, Problem, Skeleton, useDebounced, useNear, useToast } from '../ui.jsx'
@@ -99,6 +100,10 @@ export default function Surveys({ user, maxMb }) {
   })
 
   const items = [...(status || q ? [] : sending), ...(list.data?.pages.flatMap((p) => p.items) || [])]
+  useOffer({
+    describe: () => ({ search: text, filter: status || 'all', cards_on_screen: items.slice(0, 12).map((s) => s.name), can_upload: canAdd }),
+    actions: { search_surveys: (a) => { if (a.text != null) setText(String(a.text).slice(0, 80)); if (a.status) setStatus(a.status === 'all' ? '' : a.status) } },
+  })
   return (
     <main className={`page ${over ? 'over' : ''}`}
       onDragOver={(e) => { if (canAdd && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }}
@@ -107,19 +112,19 @@ export default function Surveys({ user, maxMb }) {
       <div className="head">
         <h1>Surveys</h1>
       </div>
-      {canAdd && <section className="bay">
+      {canAdd && <section className="bay" data-guide="upload">
         <div><h2>Upload a video</h2><p>Drop it here or choose a file. The scan starts by itself, and you can watch it find each pothole. Up to {maxMb} MB.</p></div>
-        <div className="row"><button className="btn big" onClick={() => picker.current.click()}>Choose a video</button><button className="btn big quiet" onClick={() => add({ sample: '1' }, 'Sample road', true)}>Use the sample</button></div>
+        <div className="row"><button className="btn big" onClick={() => picker.current.click()}>Choose a video</button><button className="btn big quiet" data-guide="sample" onClick={() => add({ sample: '1' }, 'Sample road', true)}>Use the sample</button></div>
         <input ref={picker} type="file" accept={VIDEOS} multiple hidden onChange={(e) => { const files = [...e.target.files]; e.target.value = ''; addFiles(files) }} />
       </section>}
       <div className="tools">
-        <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search by name" aria-label="Search surveys by name" maxLength="80" />
-        <div className="chips" role="group" aria-label="Filter by status">{FILTERS.map(([k, label]) => <button key={k} aria-pressed={status === k} onClick={() => setStatus(k)}>{label}</button>)}</div>
+        <input type="search" data-guide="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search by name" aria-label="Search surveys by name" maxLength="80" />
+        <div className="chips" data-guide="filters" role="group" aria-label="Filter by status">{FILTERS.map(([k, label]) => <button key={k} aria-pressed={status === k} onClick={() => setStatus(k)}>{label}</button>)}</div>
       </div>
       {list.isError && !items.length ? <Problem error={list.error} retry={list.refetch} />
         : list.isPending ? <ul className="grid">{Array.from({ length: 6 }, (_, i) => <CardSkeleton key={i} />)}</ul>
           : items.length ? (
-            <ul className={`grid ${list.isPlaceholderData ? 'stale' : ''}`}>
+            <ul data-guide="surveys" className={`grid ${list.isPlaceholderData ? 'stale' : ''}`}>
               {items.map((s) => <Card key={s.id} s={s} canDelete={user.role === 'admin' || (canAdd && s.owner?.id === user.id)} onDelete={setDoomed} />)}
               {list.hasNextPage && <><li ref={more} className="sentinel" /><CardSkeleton /><CardSkeleton /></>}
             </ul>

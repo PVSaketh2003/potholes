@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { SAMPLE, api, fileUrl, getPotholes } from '../api.js'
+import { useOffer } from '../guide.js'
 import { clock } from '../paint.js'
 import { Dot, Problem, SEVERITY, Skeleton, useNear, useToast } from '../ui.jsx'
 
@@ -27,12 +28,23 @@ export default function PotholeList({ survey, canEdit, focus, onPick }) {
     onError: (e, _, before) => { before.forEach(([k, v]) => qc.setQueryData(k, v)); toast(`Not saved. ${e.message}`, 'bad') },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['survey', survey.id] }),
   })
-  useEffect(() => { document.getElementById(`hole-${focus}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [focus])
+  useEffect(() => { // move the list, never the page: the video must stay in view
+    const li = document.getElementById(`hole-${focus}`), ul = li?.parentElement
+    if (!li) return
+    const a = li.getBoundingClientRect(), b = ul.getBoundingClientRect()
+    if (a.top < b.top || a.bottom > b.bottom) ul.scrollTo({ top: ul.scrollTop + a.top - b.top - (b.height - a.height) / 2, behavior: 'smooth' })
+  }, [focus])
 
   const items = list.data?.pages.flatMap((p) => p.items) || []
+  const sizes = { all: '', large: 'high', medium: 'medium', small: 'low' }
+  useOffer({
+    describe: () => ({ size_filter: Object.keys(sizes).find((k) => sizes[k] === severity),
+      ...(survey.id === SAMPLE && { potholes: items.map((p) => ({ number: p.number, size: SEVERITY[p.severity].toLowerCase(), closest_at_s: p.peak_t, share_of_view_pct: +(p.area * 100).toFixed(1) })) }) }),
+    actions: { filter_potholes: ({ size }) => (size in sizes ? setSeverity(sizes[size]) : { error: 'there is no such size' }) },
+  })
   return (
-    <section className="holes" aria-label="Potholes">
-      <div className="chips" role="group" aria-label="Filter by size">
+    <section className="holes" data-guide="pothole_list" aria-label="Potholes">
+      <div className="chips" data-guide="size_filter" role="group" aria-label="Filter by size">
         <button aria-pressed={!severity} onClick={() => setSeverity('')}>All {survey.counts.total}</button>
         {Object.entries(SEVERITY).map(([s, label]) => <button key={s} aria-pressed={severity === s} onClick={() => setSeverity(s)}><Dot severity={s} />{label} {survey.counts[s]}</button>)}
       </div>

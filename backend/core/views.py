@@ -118,8 +118,7 @@ def user_detail(request, pk):
     return JsonResponse(user.public())
 
 
-@api("GET", roles=[Role.ADMIN])
-def ops(request):
+def health():
     r = cache.client()
     broker = r.from_url(settings.CELERY_BROKER_URL, socket_timeout=1)
     lag = None
@@ -130,10 +129,15 @@ def ops(request):
             pass
     backups = sorted(Path(settings.BACKUP_DIR).glob("*.dump"))
     last = r.get("backup:last")
-    return JsonResponse({
+    return {
         **telemetry.latency(30), "server": settings.SERVER_NAME, "time": time.time(),
         "queues": {q: broker.llen(q) for q in ("scan", "default")},
         "replica": {"configured": router.has_replica(), "lag": lag},
         "breakers": {n: b.state for n, b in breaker.registry.items()},
         "backup": {"count": len(backups), "last": json.loads(last) if last else None},
-    })
+    }
+
+
+@api("GET", roles=[Role.ADMIN])
+def ops(request):
+    return JsonResponse(health())

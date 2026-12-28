@@ -14,6 +14,8 @@ backend/.venv/bin/pip install -r backend/requirements-worker.txt -r backend/requ
 
 Open http://localhost:8080.
 
+The road guide is a Gemini Live agent on every page. It knows the app (`backend/surveys/about.md`), sees the footage, and can open, play, point at and mark things. Turn it on with `./ops/stack.sh gemini`, which asks for a Gemini API key.
+
 People register and sign in with a 6-digit code sent to their email. To turn that on, make an [app password](https://myaccount.google.com/apppasswords) for the Gmail account that should send the codes (it needs 2-step verification), then run `./ops/stack.sh mail`. Other mail servers work through `EMAIL_HOST` and `EMAIL_PORT`. Gmail allows about 500 emails a day.
 
 The first admin signs in with "Use a password": `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`.
@@ -35,6 +37,7 @@ browser ── Caddy (load balancer, site files, video) ──┬── web1 ─
 | Caching, and running without Redis | `backend/core/cache.py` |
 | Emailed sign-in codes: hashed, 10 minutes, 5 tries, one use | `backend/core/codes.py` |
 | JWT sign-in in HttpOnly cookies: 15-minute access, 7-day refresh that signing out revokes | `backend/core/tokens.py` |
+| The road guide and its tools | `backend/surveys/assistant.py`, `frontend/src/parts/Guide.jsx` |
 | Roles: admin, inspector (own surveys), viewer (read only) | `backend/surveys/views.py`, `backend/core/http.py` |
 | Rate limits, request ids, brotli | `backend/core/middleware.py` |
 | Circuit breakers | `backend/core/breaker.py` |

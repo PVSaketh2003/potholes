@@ -68,6 +68,7 @@ export default function Welcome({ offline, maxMb }) {
   const close = () => { setAsking(false); setVideo(''); hold([]) }
   const dive = () => { const el = section.current; scrollTo({ top: el.offsetTop + innerHeight * 2.05, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }) }
 
+  useEffect(() => { const ask = () => setAsking('login'); addEventListener('signin', ask); return () => removeEventListener('signin', ask) }, [])
   // The sample plays while it is on screen.
   useEffect(() => {
     const v = film.current

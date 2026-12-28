@@ -126,6 +126,7 @@ RATE_LIMITS = {
     "auth": (int(env("RATE_LIMIT_AUTH", "10")), 60),
     "code": (6, 3600),  # emails to one address
     "mail": (int(env("MAIL_PER_DAY", "400")), 86400),  # Gmail stops an account at about 500 a day
+    "assistant": (30, 3600),
     "upload": (int(env("RATE_LIMIT_UPLOAD", "10")), 3600),
 }
 

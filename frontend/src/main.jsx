@@ -14,6 +14,7 @@ import Surveys from './pages/Surveys.jsx'
 import Survey from './pages/Survey.jsx'
 
 const People = lazy(() => import('./pages/People.jsx'))
+const Guide = lazy(() => import('./parts/Guide.jsx'))
 const System = lazy(() => import('./pages/System.jsx'))
 
 const client = new QueryClient({
@@ -42,9 +43,9 @@ function Shell({ user, children }) {
     <>
       <header className="top">
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="30" height="30" />Potholes</Link>
-        {user && <nav>{nav.map(([to, label]) => <Link key={to} to={to} aria-current={path === to ? 'page' : undefined}>{label}</Link>)}</nav>}
+        {user && <nav data-guide="navigation">{nav.map(([to, label]) => <Link key={to} to={to} aria-current={path === to ? 'page' : undefined}>{label}</Link>)}</nav>}
         <div className="who">
-          {user ? <><span className="name">{user.name}<small>{user.role}</small></span><button className="btn quiet" onClick={leave}>Sign out</button></>
+          {user ? <><span className="name">{user.name}<small>{user.role}</small></span><button className="btn quiet" data-guide="sign_out" onClick={leave}>Sign out</button></>
             : <Link to="/#signin" className="btn">Sign in</Link>}
         </div>
       </header>
@@ -55,9 +56,17 @@ function Shell({ user, children }) {
 }
 
 function App() {
-  const path = usePath(), qc = useQueryClient()
   const session = useQuery({ queryKey: ['session'], queryFn: () => api('/session'), staleTime: Infinity })
-  const user = session.data?.user
+  return (
+    <>
+      <Page session={session} />
+      {!session.isPending && <Suspense fallback={null}><Guide user={session.data?.user} offline={session.isError} enabled={session.data?.assistant} /></Suspense>}
+    </>
+  )
+}
+
+function Page({ session }) {
+  const path = usePath(), qc = useQueryClient(), user = session.data?.user
 
   useEffect(() => { if (user) { connect(); return disconnect } }, [user?.id])
   useEffect(() => { scrollTo(0, 0) }, [user?.id])
@@ -82,7 +91,7 @@ function App() {
     <Shell user={user}>
       <Suspense fallback={<main className="page"><Skeleton height={44} width={220} /><Skeleton height={320} /></main>}>
         {path === '/' ? <Surveys user={user} maxMb={session.data.max_upload_mb} />
-          : id ? <Survey key={id} id={id} user={user} assistant={session.data.assistant} />
+          : id ? <Survey key={id} id={id} user={user} />
             : path === '/people' && user.role === 'admin' ? <People me={user} />
               : path === '/system' && user.role === 'admin' ? <System />
                 : <main className="page"><Empty title="There is no page here" action={<Link to="/" className="btn">Go to surveys</Link>}>The address may be mistyped, or the survey was deleted.</Empty></main>}

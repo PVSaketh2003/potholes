@@ -32,6 +32,7 @@ export function createSpeaker() {
   let next = 0
   return {
     level,
+    busy: () => live.size > 0,
     play(b64) {
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
       const pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1)

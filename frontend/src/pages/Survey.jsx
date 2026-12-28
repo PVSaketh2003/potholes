@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { SAMPLE, api, fileUrl, getDetections, getSurvey } from '../api.js'
+import { useOffer } from '../guide.js'
 import { useLive, useWatch } from '../live.js'
-import Assistant from '../parts/Assistant.jsx'
 import Footage from '../parts/Footage.jsx'
 import PotholeList from '../parts/PotholeList.jsx'
 import RoadStrip from '../parts/RoadStrip.jsx'
@@ -20,7 +20,7 @@ function Name({ survey, canEdit }) {
     onError: (e, _, before) => { qc.setQueryData(key, before); toast(`Not renamed. ${e.message}`, 'bad') },
   })
   if (!canEdit) return <h1>{survey.name}</h1>
-  return <h1><input className="rename" key={survey.name} defaultValue={survey.name} maxLength="120" aria-label="Survey name" title="Click to rename"
+  return <h1 data-guide="rename"><input className="rename" key={survey.name} defaultValue={survey.name} maxLength="120" aria-label="Survey name" title="Click to rename"
     onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = survey.name; e.currentTarget.blur() } }}
     onBlur={(e) => { const v = e.currentTarget.value.trim(); if (v && v !== survey.name) rename.mutate(v); else e.currentTarget.value = survey.name }} /></h1>
 }
@@ -46,7 +46,7 @@ function Scanning({ survey }) {
   )
 }
 
-function Player({ survey, user, assistant }) {
+function Player({ survey, user }) {
   const video = useRef(), focusRef = useRef(null), clockEl = useRef()
   const [focus, setFocus] = useState(null), [view, setView] = useState('footage'), [playing, setPlaying] = useState(false), [rate, setRate] = useState(1)
   const detections = useQuery({ queryKey: ['detections', survey.id], queryFn: () => getDetections(survey.id), staleTime: Infinity })
@@ -80,31 +80,36 @@ function Player({ survey, user, assistant }) {
     if (v.readyState >= 1) jump(); else { v.addEventListener('loadedmetadata', jump, { once: true }); return () => v.removeEventListener('loadedmetadata', jump) }
   }, [d, pick])
 
-  const control = useCallback((name, a) => {
-    if (name === 'jump_to_pothole') pick(a.id)
-    if (name === 'seek_to') seek(a.seconds)
-    if (name === 'set_playback') a.action === 'play' ? video.current.play().catch(() => {}) : video.current.pause()
-    if (name === 'set_speed') setRate(Math.max(0.25, Math.min(2, a.rate)))
-    if (name === 'show_view') setView(a.view === 'road' ? 'road' : 'footage')
-  }, [pick, seek])
+  useOffer({
+    video,
+    describe: () => ({ ...(survey.id === SAMPLE ? { note: 'the public sample road, which cannot be changed', score: survey.score, counts: survey.counts } : { survey_id: survey.id }),
+      seconds: Math.round(survey.duration), video_at_s: +video.current.currentTime.toFixed(1), playing: !video.current.paused, chosen_pothole: focus, view, speed: rate, can_be_changed: !!canEdit && survey.id !== SAMPLE }),
+    actions: {
+      jump_to_pothole: ({ number }) => (d.severity[number] ? (document.querySelector('.stage').scrollIntoView({ block: 'nearest', behavior: 'smooth' }), pick(number)) : { error: 'there is no pothole with that number on this road' }),
+      seek_to: ({ seconds }) => { video.current.pause(); setFocus(null); seek(Number(seconds) || 0) },
+      set_playback: ({ action }) => { if (action === 'play') { setFocus(null); video.current.play().catch(() => {}) } else video.current.pause() },
+      set_speed: ({ rate: r }) => setRate([0.25, 0.5, 1, 1.5, 2].reduce((a, b) => (Math.abs(b - r) < Math.abs(a - r) ? b : a))),
+      show_view: ({ view: v }) => (v === 'road' && !(d.strip && survey.strip_tiles > 0) ? { error: 'this footage has no 3D road, because the camera did not move forward with a clear view' } : setView(v === 'road' ? 'road' : 'footage')),
+    },
+  }, !!d)
 
   if (detections.isError) return <Problem error={detections.error} retry={detections.refetch} />
   const mapped = d?.strip && survey.strip_tiles > 0
   return (
     <div className="desk">
       <div className="viewer">
-        <div className={`stage ${view}`} style={{ viewTransitionName: `v-${survey.id}` }}>
+        <div data-guide="footage" className={`stage ${view}`} style={{ viewTransitionName: `v-${survey.id}` }}>
           <img className="glow" src={fileUrl(survey.id, 'poster.webp')} alt="" />
           <Footage survey={survey} detections={d} frames={d?.frames || []} videoRef={video} focusRef={focusRef} onPlaying={setPlaying} />
           {view === 'road' && mapped && <Suspense fallback={<Skeleton className="cover" />}><Road3D survey={survey} detections={d} videoRef={video} focus={focus} onPick={pick} /></Suspense>}
         </div>
         <div className="controls">
-          <button className="play" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
+          <button className="play" data-guide="play" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
             <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">{playing ? <path d="M5 3h4v14H5zM11 3h4v14h-4z" fill="currentColor" /> : <path d="M5 2.500v15l12-7.500z" fill="currentColor" />}</svg>
           </button>
           <span className="time"><span ref={clockEl}>0:00</span> / {clock(survey.duration)}</span>
-          <label className="rate"><span className="sr">Speed</span><select value={rate} onChange={(e) => setRate(+e.target.value)}>{[0.25, 0.5, 1, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
-          <div className="seg" role="group" aria-label="View">
+          <label className="rate" data-guide="speed"><span className="sr">Speed</span><select value={rate} onChange={(e) => setRate(+e.target.value)}>{[0.25, 0.5, 1, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
+          <div className="seg" data-guide="view_switch" role="group" aria-label="View">
             <button aria-pressed={view === 'footage'} onClick={() => setView('footage')}>Footage</button>
             <button aria-pressed={view === 'road'} onClick={() => setView('road')} disabled={!mapped} title={d && !mapped ? 'Needs footage from a moving, forward-facing camera' : undefined}>Road in 3D</button>
           </div>
@@ -112,18 +117,18 @@ function Player({ survey, user, assistant }) {
       </div>
       <PotholeList survey={survey} canEdit={canEdit} focus={focus} onPick={pick} />
       <div className="under">
-        {mapped ? <RoadStrip survey={survey} detections={d} videoRef={video} focus={focus} onPick={pick} />
+        {mapped ? <div data-guide="flat_road"><RoadStrip survey={survey} detections={d} videoRef={video} focus={focus} onPick={pick} /></div>
           : d ? <p className="note">There is no flat road photo for this survey. It needs a camera that moves forward with a clear view of the road ahead.</p>
             : <Skeleton className="strip-wait" />}
-        {assistant && survey.id !== SAMPLE && <Assistant surveyId={survey.id} videoRef={video} onControl={control} />}
       </div>
     </div>
   )
 }
 
-export default function Survey({ id, user, assistant }) {
+export default function Survey({ id, user }) {
   const q = useQuery({ queryKey: ['survey', id], queryFn: () => getSurvey(id) }), s = q.data
   useEffect(() => { if (s) document.title = `${s.name} | Potholes`; return () => { document.title = 'Potholes' } }, [s?.name])
+  useOffer({ describe: () => (s.status === 'done' ? {} : { survey_id: s.id, note: s.status === 'error' ? 'this scan failed' : 'this scan is still running' }) }, !!s && id !== SAMPLE)
   if (q.isError) return <main className="page">{q.error.status === 404 ? <Empty title="This survey is gone" action={<Link to="/" className="btn">Go to surveys</Link>}>It was deleted, or it belongs to someone else.</Empty> : <Problem error={q.error} retry={q.refetch} />}</main>
   if (!s) return (
     <main className="page"><div className="head survey-head"><Skeleton width={280} height={40} /></div>
@@ -136,14 +141,14 @@ export default function Survey({ id, user, assistant }) {
         <div>
           {id !== SAMPLE && <Link to="/" className="back">All surveys</Link>}
           <Name survey={s} canEdit={canEdit} />
-          {done && <p className="facts"><Condition score={s.score} /><Counts counts={s.counts} /></p>}
+          {done && <p className="facts"><span data-guide="score"><Condition score={s.score} /></span><span data-guide="counts"><Counts counts={s.counts} /></span></p>}
         </div>
         {done && id !== SAMPLE && <div className="row">
-          <a className="btn quiet" href={`/api/surveys/${id}/report.csv`}>Download CSV</a>
-          {s.has_annotated ? <a className="btn quiet" href={fileUrl(id, 'annotated.mp4')}>Download video</a> : <span className="btn quiet" aria-disabled="true">Preparing video</span>}
+          <a className="btn quiet" data-guide="download_csv" href={`/api/surveys/${id}/report.csv`}>Download CSV</a>
+          {s.has_annotated ? <a className="btn quiet" data-guide="download_video" href={fileUrl(id, 'annotated.mp4')}>Download video</a> : <span className="btn quiet" aria-disabled="true">Preparing video</span>}
         </div>}
       </div>
-      {done ? <Player survey={s} user={user} assistant={assistant} />
+      {done ? <Player survey={s} user={user} />
         : s.status === 'error' ? <Empty title="This scan failed" action={<Link to="/" className="btn">Go to surveys</Link>}>{s.error}</Empty>
           : <Scanning survey={s} />}
     </main>
