@@ -1,0 +1,141 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { SAMPLE, api, fileUrl, getDetections, getSurvey } from '../api.js'
+import { useLive, useWatch } from '../live.js'
+import Assistant from '../parts/Assistant.jsx'
+import Footage from '../parts/Footage.jsx'
+import PotholeList from '../parts/PotholeList.jsx'
+import RoadStrip from '../parts/RoadStrip.jsx'
+import { clock } from '../paint.js'
+import { Link } from '../router.jsx'
+import { Condition, Counts, Empty, Problem, Skeleton, useToast } from '../ui.jsx'
+
+const Road3D = lazy(() => import('../parts/Road3D.jsx'))
+
+function Name({ survey, canEdit }) {
+  const qc = useQueryClient(), toast = useToast(), key = ['survey', survey.id]
+  const rename = useMutation({
+    mutationFn: (name) => api(`/surveys/${survey.id}`, { method: 'PATCH', json: { name } }),
+    onMutate: (name) => { const before = qc.getQueryData(key); qc.setQueryData(key, { ...before, name }); return before },
+    onError: (e, _, before) => { qc.setQueryData(key, before); toast(`Not renamed. ${e.message}`, 'bad') },
+  })
+  if (!canEdit) return <h1>{survey.name}</h1>
+  return <h1><input className="rename" key={survey.name} defaultValue={survey.name} maxLength="120" aria-label="Survey name" title="Click to rename"
+    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = survey.name; e.currentTarget.blur() } }}
+    onBlur={(e) => { const v = e.currentTarget.value.trim(); if (v && v !== survey.name) rename.mutate(v); else e.currentTarget.value = survey.name }} /></h1>
+}
+
+// While the detector works, its findings arrive over the socket and appear on the moving footage.
+function Scanning({ survey }) {
+  const video = useRef(), frames = useRef([]), [n, setN] = useState(0)
+  useWatch(survey.id, true)
+  useLive(useCallback((m) => {
+    if (m.id !== survey.id || m.event !== 'detections') return
+    if (m.start === 0) frames.current.length = 0
+    if (m.start <= frames.current.length) { frames.current.length = m.start; frames.current.push(...m.frames); setN(frames.current.length) }
+  }, [survey.id]))
+  const pct = Math.round(survey.progress * 100)
+  return (
+    <div className="scan">
+      {survey.fps > 0 && n > 0 ? <Footage survey={survey} frames={frames.current} videoRef={video} scanning />
+        : <div className="footage" style={{ aspectRatio: '16/9', '--ratio': 16 / 9 }}><Skeleton className="cover" /><p className="stage-note">{survey.stage}</p></div>}
+      <div className="scan-bar" role="progressbar" aria-valuenow={pct} aria-valuemin="0" aria-valuemax="100" aria-label="Scan progress"><i style={{ transform: `scaleX(${survey.progress})` }} /></div>
+      <p className="scan-text"><b>{survey.stage}</b><span>{pct}%{survey.found ? `, ${survey.found} found so far` : ''}</span></p>
+      <p className="muted">You can leave this page. The scan carries on without it.</p>
+    </div>
+  )
+}
+
+function Player({ survey, user, assistant }) {
+  const video = useRef(), focusRef = useRef(null), clockEl = useRef()
+  const [focus, setFocus] = useState(null), [view, setView] = useState('footage'), [playing, setPlaying] = useState(false), [rate, setRate] = useState(1)
+  const detections = useQuery({ queryKey: ['detections', survey.id], queryFn: () => getDetections(survey.id), staleTime: Infinity })
+  const d = detections.data, canEdit = user && (user.role === 'admin' || (user.role === 'inspector' && survey.owner?.id === user.id))
+  focusRef.current = focus
+
+  const seek = useCallback((t) => { video.current.currentTime = Math.max(0, Math.min(t, survey.duration - 0.05)) }, [survey.duration])
+  const pick = useCallback((n, t) => {
+    const at = t ?? (() => { const hits = d.frames.filter(([, bs]) => bs.some((b) => b[0] === n)); return hits.length ? hits[Math.floor(hits.length * 0.7)][0] : 0 })()
+    video.current.pause(); setFocus(n); seek(at)
+  }, [d, seek])
+  const toggle = useCallback(() => { const v = video.current; if (v.paused) { setFocus(null); v.play().catch(() => {}) } else v.pause() }, [])
+
+  useEffect(() => { if (video.current) video.current.playbackRate = rate }, [rate])
+  useEffect(() => {
+    const t = setInterval(() => { if (clockEl.current && video.current) clockEl.current.textContent = clock(video.current.currentTime) }, 200)
+    const key = (e) => {
+      if (e.target.closest('input, select, textarea, button, a, dialog')) return
+      if (e.code === 'Space') { e.preventDefault(); toggle() }
+      if (e.code === 'ArrowRight') { e.preventDefault(); seek(video.current.currentTime + 1) }
+      if (e.code === 'ArrowLeft') { e.preventDefault(); seek(video.current.currentTime - 1) }
+    }
+    addEventListener('keydown', key)
+    return () => { clearInterval(t); removeEventListener('keydown', key) }
+  }, [seek, toggle])
+
+  const control = useCallback((name, a) => {
+    if (name === 'jump_to_pothole') pick(a.id)
+    if (name === 'seek_to') seek(a.seconds)
+    if (name === 'set_playback') a.action === 'play' ? video.current.play().catch(() => {}) : video.current.pause()
+    if (name === 'set_speed') setRate(Math.max(0.25, Math.min(2, a.rate)))
+    if (name === 'show_view') setView(a.view === 'road' ? 'road' : 'footage')
+  }, [pick, seek])
+
+  if (detections.isError) return <Problem error={detections.error} retry={detections.refetch} />
+  const mapped = d?.strip && survey.strip_tiles > 0
+  return (
+    <div className="desk">
+      <div className="viewer">
+        <div className={`stage ${view}`} style={{ viewTransitionName: `v-${survey.id}`, '--ratio': survey.width / survey.height, aspectRatio: `${survey.width} / ${survey.height}` }}>
+          <Footage survey={survey} detections={d} frames={d?.frames || []} videoRef={video} focusRef={focusRef} onPlaying={setPlaying} />
+          {view === 'road' && mapped && <Suspense fallback={<Skeleton className="cover" />}><Road3D survey={survey} detections={d} videoRef={video} focus={focus} onPick={pick} /></Suspense>}
+        </div>
+        <div className="controls">
+          <button className="play" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'}>
+            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">{playing ? <path d="M5 3h4v14H5zM11 3h4v14h-4z" fill="currentColor" /> : <path d="M5 2.500v15l12-7.500z" fill="currentColor" />}</svg>
+          </button>
+          <span className="time"><span ref={clockEl}>0:00</span> / {clock(survey.duration)}</span>
+          <label className="rate"><span className="sr">Speed</span><select value={rate} onChange={(e) => setRate(+e.target.value)}>{[0.25, 0.5, 1, 1.5, 2].map((r) => <option key={r} value={r}>{r}x</option>)}</select></label>
+          <div className="seg" role="group" aria-label="View">
+            <button aria-pressed={view === 'footage'} onClick={() => setView('footage')}>Footage</button>
+            <button aria-pressed={view === 'road'} onClick={() => setView('road')} disabled={!mapped} title={d && !mapped ? 'Needs footage from a moving, forward-facing camera' : undefined}>Road in 3D</button>
+          </div>
+        </div>
+        {mapped ? <RoadStrip survey={survey} detections={d} videoRef={video} focus={focus} onPick={pick} />
+          : d ? <p className="note">There is no flat road photo for this survey. It needs a camera that moves forward with a clear view of the road ahead.</p>
+            : <Skeleton className="strip-wait" />}
+        {assistant && survey.id !== SAMPLE && <Assistant surveyId={survey.id} videoRef={video} onControl={control} />}
+      </div>
+      <PotholeList survey={survey} canEdit={canEdit} focus={focus} onPick={pick} />
+    </div>
+  )
+}
+
+export default function Survey({ id, user, assistant }) {
+  const q = useQuery({ queryKey: ['survey', id], queryFn: () => getSurvey(id) }), s = q.data
+  useEffect(() => { if (s) document.title = `${s.name} | Potholes`; return () => { document.title = 'Potholes' } }, [s?.name])
+  if (q.isError) return <main className="page">{q.error.status === 404 ? <Empty title="This survey is gone" action={<Link to="/" className="btn">Go to surveys</Link>}>It was deleted, or it belongs to someone else.</Empty> : <Problem error={q.error} retry={q.refetch} />}</main>
+  if (!s) return (
+    <main className="page"><div className="head survey-head"><Skeleton width={280} height={40} /></div>
+      <div className="desk"><div className="viewer"><Skeleton aspectRatio="16/9" /><Skeleton height={48} /><Skeleton className="strip-wait" /></div><section className="holes"><Skeleton height={36} />{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={68} />)}</section></div></main>
+  )
+  const canEdit = user && (user.role === 'admin' || (user.role === 'inspector' && s.owner?.id === user.id)), done = s.status === 'done'
+  return (
+    <main className="page">
+      <div className="head survey-head">
+        <div>
+          {id !== SAMPLE && <Link to="/" className="back">All surveys</Link>}
+          <Name survey={s} canEdit={canEdit} />
+          {done && <p className="facts"><Condition score={s.score} /><Counts counts={s.counts} /></p>}
+        </div>
+        {done && id !== SAMPLE && <div className="row">
+          <a className="btn quiet" href={`/api/surveys/${id}/report.csv`}>Download CSV</a>
+          {s.has_annotated ? <a className="btn quiet" href={fileUrl(id, 'annotated.mp4')}>Download video</a> : <span className="btn quiet" aria-disabled="true">Preparing video</span>}
+        </div>}
+      </div>
+      {done ? <Player survey={s} user={user} assistant={assistant} />
+        : s.status === 'error' ? <Empty title="This scan failed" action={<Link to="/" className="btn">Go to surveys</Link>}>{s.error}</Empty>
+          : <Scanning survey={s} />}
+    </main>
+  )
+}

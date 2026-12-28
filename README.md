@@ -1,0 +1,66 @@
+# Potholes
+
+Upload dashcam footage and get every pothole outlined, sized, and placed on one flat photo of the road. You can review them on the video, on that flat road, or in 3D, mark them reported or repaired, and download a CSV.
+
+## Run it on a Mac
+
+Needs Postgres 16, Redis, Caddy, ffmpeg, Node 22 and Python 3.13 (`brew install postgresql@16 redis caddy ffmpeg node python@3.13`), and trained weights at `yolo26s_potholes/weights/best.pt`.
+
+```bash
+python3.13 -m venv backend/.venv
+backend/.venv/bin/pip install -r backend/requirements-worker.txt -r backend/requirements-dev.txt
+./ops/stack.sh up        # first run creates .env with fresh secrets, both databases and the admin account
+```
+
+Open http://localhost:8080. The admin sign-in is `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env`.
+`./ops/stack.sh status`, `logs web1`, `restart scanner` and `down` do what they say. For live frontend editing, run `npm run dev` in `frontend/` (port 5180).
+
+## How it fits together
+
+```
+browser ── Caddy (load balancer, site files, video) ──┬── web1 ─┐
+                                                      └── web2 ─┤── Postgres primary ──> read replica
+                                                                ├── Redis: cache, limits, live updates, queue
+                                    scanner (YOLO) + worker <───┘
+```
+
+| Need | Where |
+|---|---|
+| Live updates instead of polling | `backend/surveys/consumers.py`, `frontend/src/live.js` |
+| Primary and replica, with failover for reads | `backend/core/router.py` |
+| Caching, and running without Redis | `backend/core/cache.py` |
+| Roles: admin, inspector (own surveys), viewer (read only) | `backend/surveys/views.py`, `backend/core/http.py` |
+| Rate limits, request ids, brotli | `backend/core/middleware.py` |
+| Circuit breakers | `backend/core/breaker.py` |
+| Logs, traces, p95 | `backend/core/telemetry.py`, the System page |
+| Backups every night, checked | `backend/core/tasks.py`, `ops/restore.sh` |
+| Rolling deploy that undoes itself | `ops/deploy.sh` |
+
+Servers keep no state, so capacity is a matter of adding web servers and scanners. With more than one machine, set `S3_BUCKET` so files are shared.
+
+## Checks
+
+```bash
+./ops/run.sh test                          # backend, on a test database and its own Redis
+cd frontend && npm run test:e2e            # the built site, desktop and phone
+backend/.venv/bin/python ops/drill.py      # stops a web server, the replica and Redis under traffic
+./ops/restore.sh                           # restores the newest backup into a scratch database
+```
+
+### Load
+
+`ops/load.py 100 10` on one 10-core Mac, with model training running at the same time: about 400 to 460 requests a second, no errors, p95 70 ms at 20 connections and 1.1 s at 300. Raise `RATE_LIMIT_IP` in `.env` for the test and put it back afterwards. This has not been tested at a million users: that takes many servers, and a load test on them.
+
+## Deploying
+
+**Website on Vercel.** `vercel.json` builds `frontend/`. On its own it serves the site and the sample survey. Vercel cannot run the detector, the queue or the databases.
+
+**Backend on a Linux server.** Copy `.env.example` to `.env`, build `frontend/dist`, then `docker compose up -d --scale web=4`. The compose file has not been run yet, because Docker was not installed where it was written. To connect the Vercel site to it, add a rewrite from `/api/:path*` to the server in `vercel.json` (above the existing one), set `VITE_WS_URL=wss://your-server` in Vercel, and add the Vercel address to `ALLOWED_ORIGINS`.
+
+## Limits worth knowing
+
+- Severity comes from how large a pothole looks in the frame. Depth is not measured, and the 3D depth is illustrative.
+- The flat road needs a camera that moves forward with a clear view. Other clips still get detections.
+- The detector can mistake puddles, shadows, roadside gravel or parts of the vehicle for potholes. Mark those "Not a pothole" and they leave the counts.
+
+The sample clip is cut from free footage on [Pexels](https://www.pexels.com/license/).

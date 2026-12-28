@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Runs the whole system on this Mac: ./ops/stack.sh up | down | status | logs <name> | restart <name>
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; export ROOT
+D="$ROOT/.data"; PY="$ROOT/backend/.venv/bin"
+export SOCK="/tmp/potholes-$(id -u).sock"
+ctl() { "$PY/supervisorctl" -c "$ROOT/ops/supervisord.conf" "$@"; }
+secret() { python3 -c 'import secrets;print(secrets.token_urlsafe(32))'; }
+
+first_run() {
+  mkdir -p "$D"/{logs,media,redis,backups}; chmod 700 "$D"
+  if [ ! -f "$ROOT/.env" ]; then
+    local pw rp; pw=$(secret); rp=$(secret); umask 077
+    cat > "$ROOT/.env" <<ENV
+LOCAL=1
+DJANGO_SECRET_KEY=$(secret)$(secret)
+PG_BIN=${PG_BIN:-/opt/homebrew/opt/postgresql@16/bin}
+PG_PORT=5544
+PG_REPLICA_PORT=5545
+PG_PASSWORD=$pw
+DATABASE_URL=postgresql://potholes:$pw@127.0.0.1:5544/potholes
+DATABASE_REPLICA_URL=postgresql://potholes:$pw@127.0.0.1:5545/potholes
+REDIS_PORT=6390
+REDIS_PASSWORD=$rp
+REDIS_URL=redis://:$rp@127.0.0.1:6390
+MEDIA_ROOT=$D/media
+ADMIN_EMAIL=admin@potholes.local
+ADMIN_PASSWORD=$(secret)
+GEMINI_API_KEY=
+ENV
+    echo "Created .env with fresh secrets. The admin sign-in is in there."
+  fi
+  set -a; source "$ROOT/.env"; set +a
+  if [ ! -d "$D/pg-primary" ]; then
+    "$PG_BIN/initdb" -D "$D/pg-primary" -U potholes --pwfile=<(printf '%s' "$PG_PASSWORD") -A scram-sha-256 -E UTF8 --locale=C >/dev/null
+    printf "listen_addresses='127.0.0.1'\nunix_socket_directories=''\nmax_connections=150\nwal_level=replica\nmax_wal_senders=5\nwal_keep_size='256MB'\nshared_buffers='128MB'\n" >> "$D/pg-primary/postgresql.conf"
+    "$PG_BIN/pg_ctl" -D "$D/pg-primary" -o "-p $PG_PORT" -l "$D/logs/pg-init.log" -w start >/dev/null
+    PGPASSWORD="$PG_PASSWORD" "$PG_BIN/createdb" -h 127.0.0.1 -p "$PG_PORT" -U potholes potholes
+    PGPASSWORD="$PG_PASSWORD" "$PG_BIN/pg_basebackup" -h 127.0.0.1 -p "$PG_PORT" -U potholes -D "$D/pg-replica" -R -X stream -c fast
+    "$PG_BIN/pg_ctl" -D "$D/pg-primary" -w stop >/dev/null
+  fi
+}
+
+case "${1:-up}" in
+  up)
+    first_run
+    [ -d "$ROOT/frontend/dist" ] || (cd "$ROOT/frontend" && npm ci && npm run build)
+    ctl status >/dev/null 2>&1 || ctl pid >/dev/null 2>&1 || "$PY/supervisord" -c "$ROOT/ops/supervisord.conf"
+    for _ in $(seq 60); do "$PG_BIN/pg_isready" -q -h 127.0.0.1 -p "$PG_PORT" && break; sleep .5; done
+    "$ROOT/ops/run.sh" manage migrate --noinput
+    "$ROOT/ops/run.sh" manage ensure_admin
+    for _ in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:8080/readyz 2>/dev/null && break; sleep .5; done
+    ctl status || true
+    echo; echo "  Potholes is running at http://localhost:8080"; echo ;;
+  down) ctl shutdown ;;
+  status) ctl status ;;
+  restart) shift; ctl restart "$@" ;;
+  logs) tail -n "${3:-60}" -f "$D/logs/$2.log" ;;
+  *) echo "usage: stack.sh up|down|status|restart <name>|logs <name>" >&2; exit 2 ;;
+esac

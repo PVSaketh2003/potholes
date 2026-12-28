@@ -1,0 +1,17 @@
+django>=5.2,<5.3
+psycopg[binary,pool]>=3.2
+channels>=4.2
+channels-redis>=4.2
+uvicorn[standard]>=0.34
+celery>=5.5
+redis>=5.2
+argon2-cffi>=23.1
+brotli>=1.1
+django-storages[s3]>=1.14
+google-genai>=2.0
+opentelemetry-sdk>=1.30
+opentelemetry-exporter-otlp-proto-http>=1.30
+opentelemetry-instrumentation-django
+opentelemetry-instrumentation-psycopg
+opentelemetry-instrumentation-redis
+opentelemetry-instrumentation-celery

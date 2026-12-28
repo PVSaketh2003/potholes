@@ -1,0 +1,78 @@
+# Load balancer: spreads requests over every web server, skips unhealthy ones, serves the site and media files.
+{
+	auto_https off
+	admin 127.0.0.1:{$CADDY_ADMIN_PORT:2090}
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+{$SITE_ADDRESS::8080} {
+	bind {$BIND:127.0.0.1}
+	log {
+		output stdout
+		format json
+	}
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		Permissions-Policy "camera=(), geolocation=(), microphone=(self)"
+		Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' {$WS_SOURCE:ws://localhost:8080 ws://127.0.0.1:8080}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	}
+	request_body {
+		max_size 520MB
+	}
+
+	@app path /api/* /ws/* /readyz
+	handle @app {
+		reverse_proxy {$WEB_SERVERS:127.0.0.1:8101 127.0.0.1:8102} {
+			lb_policy round_robin
+			lb_try_duration 4s
+			lb_try_interval 150ms
+			health_uri /readyz
+			health_interval 3s
+			health_timeout 3s
+			health_headers {
+				Host localhost
+			}
+			fail_duration 10s
+			max_fails 2
+			header_up X-Real-IP {remote_host}
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 30s
+			}
+			@file header X-Accel-Redirect *
+			handle_response @file {
+				root * {$MEDIA_ROOT}
+				rewrite * {rp.header.X-Accel-Redirect}
+				method * GET
+				header ?Cache-Control "{rp.header.Cache-Control}"
+				header ?Content-Disposition "{rp.header.Content-Disposition}"
+				header X-Served-By "{rp.header.X-Served-By}"
+				file_server {
+					precompressed br
+				}
+			}
+		}
+	}
+
+	handle {
+		root * {$SITE_ROOT}
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@page not path /assets/* /demo/*
+		header @page Cache-Control "no-cache"
+		header /demo/* Cache-Control "public, max-age=3600"
+		@spa not path /assets/* /demo/*
+		try_files @spa {path} /index.html
+		file_server {
+			precompressed br gzip
+		}
+	}
+}

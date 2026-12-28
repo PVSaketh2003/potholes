@@ -1,0 +1,25 @@
+from django.urls import path
+
+from core import views as core
+from surveys import views as surveys
+
+urlpatterns = [
+    path("healthz", core.healthz),
+    path("readyz", core.readyz),
+    path("api/session", core.session),
+    path("api/signup", core.signup),
+    path("api/login", core.login),
+    path("api/logout", core.logout),
+    path("api/ws-ticket", core.ws_ticket),
+    path("api/users", core.users),
+    path("api/users/<int:pk>", core.user_detail),
+    path("api/ops", core.ops),
+    path("api/surveys", surveys.surveys),
+    path("api/surveys/<uuid:pk>", surveys.survey_detail),
+    path("api/surveys/<uuid:pk>/potholes", surveys.potholes),
+    path("api/surveys/<uuid:pk>/potholes/<int:number>", surveys.pothole_detail),
+    path("api/surveys/<uuid:pk>/report.csv", surveys.report_csv),
+    path("api/surveys/<uuid:pk>/files/<path:name>", surveys.file),
+]
+handler404 = "core.http.not_found"
+handler500 = "core.http.server_error"
