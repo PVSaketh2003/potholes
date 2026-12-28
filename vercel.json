@@ -57,6 +57,9 @@
       ]
     }
   ],
+  "regions": [
+    "bom1"
+  ],
   "functions": {
     "api/*.mjs": {
       "maxDuration": 20
