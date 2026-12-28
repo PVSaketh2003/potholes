@@ -27,7 +27,7 @@ export default function Road3D({ survey, detections: d, videoRef, focus, onPick 
     el.appendChild(renderer.domElement)
 
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(52, 1, 0.05, 160)
-    const haze = new THREE.Color('#b9c3c5')
+    const haze = new THREE.Color('#c9a596')
     scene.fog = new THREE.Fog(haze, 16, 78)
     const sky = new THREE.Mesh(new THREE.SphereGeometry(120, 24, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { haze: { value: haze } },
@@ -36,7 +36,7 @@ export default function Road3D({ survey, detections: d, videoRef, focus, onPick 
         float h(vec2 v){ return fract(sin(dot(v,vec2(127.1,311.7)))*43758.5453); }
         float n(vec2 v){ vec2 i=floor(v), f=fract(v); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
         void main(){ vec3 d=normalize(p); float up=max(d.y,0.); vec2 c=d.xz/(up+.18)*1.6;
-          float cloud=n(c)*.5+n(c*2.1)*.3+n(c*4.3)*.2; vec3 col=mix(haze,mix(vec3(.30,.36,.41),vec3(.80,.84,.86),cloud),smoothstep(0.02,.3,up));
+          float cloud=n(c)*.5+n(c*2.1)*.3+n(c*4.3)*.2; vec3 col=mix(haze,mix(vec3(.13,.20,.36),vec3(.86,.62,.56),cloud),smoothstep(0.02,.3,up));
           gl_FragColor=vec4(col,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -48,9 +48,9 @@ export default function Road3D({ survey, detections: d, videoRef, focus, onPick 
     const env = pmrem.fromScene(skyScene, 0.02).texture
     scene.environment = env
     scene.environmentIntensity = 0.75
-    const sun = new THREE.DirectionalLight('#fff3e0', 1.9)
+    const sun = new THREE.DirectionalLight('#ffcf9e', 3)
     sun.position.set(-5, 4, -3)
-    scene.add(sun, new THREE.HemisphereLight('#dfe7ea', '#54503f', 0.5))
+    scene.add(sun, new THREE.HemisphereLight('#b9c6e6', '#54443a', 0.6))
 
     // --- Verges: soil, then grass that thickens away from the road ---
     const soilCanvas = document.createElement('canvas'); soilCanvas.width = soilCanvas.height = 256
@@ -98,7 +98,7 @@ export default function Road3D({ survey, detections: d, videoRef, focus, onPick 
     const tg = treeCanvas.getContext('2d')
     for (let i = 0; i < 9000; i++) {
       const x = Math.random() * 2048, tall = 18 + smooth(x / 70, 3) * 70 + smooth(x / 17, 9) * 34, up = Math.random(), y = 160 - up * tall, r = 1.5 + Math.random() * 4.5, shade = 0.75 + up * 0.35 + Math.random() * 0.25
-      tg.fillStyle = `rgb(${84 * shade} ${97 * shade} ${84 * shade})`
+      tg.fillStyle = `rgb(${88 * shade} ${78 * shade} ${86 * shade})`
       for (const ox of [-2048, 0, 2048]) { tg.beginPath(); tg.arc(x + ox, y, r, 0, 7); tg.fill() }
     }
     const treeTex = new THREE.CanvasTexture(treeCanvas); treeTex.colorSpace = THREE.SRGBColorSpace; treeTex.wrapS = THREE.RepeatWrapping; treeTex.repeat.x = 2
@@ -173,7 +173,7 @@ export default function Road3D({ survey, detections: d, videoRef, focus, onPick 
       const cv = document.createElement('canvas'); cv.width = 96; cv.height = 64
       const g = cv.getContext('2d'), sev = d.severity[h.n]
       g.fillStyle = PAINT[sev]; g.fillRect(0, 0, 96, 64)
-      g.fillStyle = sev === 'high' ? '#fff' : '#1f2324'; g.font = '800 40px "Overpass Variable", sans-serif'; g.textAlign = 'center'; g.fillText(h.n, 48, 47)
+      g.fillStyle = '#1d0b14'; g.font = '900 48px "Sofia Sans Extra Condensed Variable", sans-serif'; g.textAlign = 'center'; g.fillText(h.n, 48, 47)
       const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; textures.push(t)
       const flag = new THREE.Group(), c = new THREE.Mesh(cloth, new THREE.MeshStandardMaterial({ map: t, side: THREE.DoubleSide, roughness: 0.8 }))
       c.userData.n = h.n

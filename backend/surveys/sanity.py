@@ -40,11 +40,15 @@ def reject(tracks, moving, aspect):
             on_vehicle.append(box)
         elif v["conf"] < .45:
             out.add(k)  # never once convincing
+        elif np.median(y) < .1:
+            out.add(k)  # sky, trees and buildings; the road is never up there
         elif moving and (drop < -.05 or (np.median(y) > .7 and drop < .08)):
             out.add(k)  # the road flows down the picture; this did not, so it is attached to the camera's vehicle
             on_vehicle.append(box)
         elif tall > .78 and np.median(y) < .62 and not cut:
             out.add(k)  # holes are flat, so at a distance they look wide; this stands up
     if len(on_vehicle) >= 3:  # short glimpses of the same mirror or handlebar
-        out |= {k for k, box in middle.items() if k not in out and max(overlap(box, o) for o in on_vehicle) > .5}
+        # With no mapped road and a lot of vehicle in view, be stricter: real holes pass through, they do not sit there.
+        limit = .2 if len(on_vehicle) >= 6 and not moving else .5
+        out |= {k for k, box in middle.items() if k not in out and max(overlap(box, o) for o in on_vehicle) > limit}
     return out

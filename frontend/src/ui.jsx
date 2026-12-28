@@ -27,9 +27,9 @@ export function Empty({ title, children, action }) {
   return (
     <div className="empty">
       <svg viewBox="0 0 220 92" aria-hidden="true">
-        <path d="M0 92 86 8h48l86 84z" fill="var(--asphalt)" />
+        <path d="M0 92 86 8h48l86 84z" fill="var(--tar-3)" />
         <path d="M110 14v8M110 31v11M110 53v15M110 80v12" stroke="#e9ecea" strokeWidth="3.500" />
-        <path d="M132 58c3-6 26-7 31 0 4 7-6 11-17 11s-17-4-14-11z" fill="none" stroke="var(--paint)" strokeWidth="2.500" strokeDasharray="5 5" />
+        <path d="M132 58c3-6 26-7 31 0 4 7-6 11-17 11s-17-4-14-11z" fill="none" stroke="var(--pink)" strokeWidth="2.500" strokeDasharray="5 5" />
       </svg>
       <h2>{title}</h2>
       <p>{children}</p>

@@ -48,3 +48,13 @@ def test_short_glimpses_of_a_known_mirror_go_too():
     tracks = {i: track(still((.75, .68 + i / 200, .92, .81 + i / 200)), cover=.9) for i in range(3)}
     tracks[9] = track(still((.75, .69, .92, .82), 4))
     assert sanity.reject(tracks, False, WIDE) == {0, 1, 2, 9}
+
+
+def test_the_top_of_the_picture_is_not_road():
+    assert sanity.reject({1: track(still((.0, .0, .2, .1)))}, False, WIDE) == {1}
+
+
+def test_where_mirrors_keep_appearing_is_not_road_but_elsewhere_is():
+    tracks = {i: track(still((.75, .68, .92, .81)), cover=.9) for i in range(6)}
+    tracks[8], tracks[9] = track(still((.78, .62, .96, .78))), track(still((.3, .6, .5, .7)))
+    assert sanity.reject(tracks, False, WIDE) == {*range(6), 8}

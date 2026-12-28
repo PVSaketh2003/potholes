@@ -37,8 +37,8 @@ def local_copy(name):
             yield tmp.name
 
 
-def purge(pk):
-    for folder in ("thumbs", "strip", ""):
+def purge(pk, *folders):
+    for folder in folders or ("thumbs", "strip", ""):
         prefix = key(pk, folder).rstrip("/")
         try:
             _, names = default_storage.listdir(prefix)

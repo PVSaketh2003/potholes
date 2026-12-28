@@ -13,7 +13,7 @@ const change = (update) => {
 }
 addEventListener('popstate', () => change(() => {}))
 
-export const go = (to) => { if (to !== location.pathname) change(() => history.pushState(null, '', to)) }
+export const go = (to) => { if (to !== location.pathname + location.hash) change(() => history.pushState(null, '', to)) }
 export const usePath = () => useSyncExternalStore(subscribe, () => location.pathname)
 
 export function Link({ to, ...props }) {

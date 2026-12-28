@@ -73,6 +73,13 @@ function Player({ survey, user, assistant }) {
     return () => { clearInterval(t); removeEventListener('keydown', key) }
   }, [seek, toggle])
 
+  useEffect(() => { // a link such as /sample#5 opens on that pothole
+    const n = Number(location.hash.slice(1)), v = video.current
+    if (!d || !n || !v) return
+    const jump = () => pick(n)
+    if (v.readyState >= 1) jump(); else { v.addEventListener('loadedmetadata', jump, { once: true }); return () => v.removeEventListener('loadedmetadata', jump) }
+  }, [d, pick])
+
   const control = useCallback((name, a) => {
     if (name === 'jump_to_pothole') pick(a.id)
     if (name === 'seek_to') seek(a.seconds)
@@ -86,7 +93,8 @@ function Player({ survey, user, assistant }) {
   return (
     <div className="desk">
       <div className="viewer">
-        <div className={`stage ${view}`} style={{ viewTransitionName: `v-${survey.id}`, '--ratio': survey.width / survey.height, aspectRatio: `${survey.width} / ${survey.height}` }}>
+        <div className={`stage ${view}`} style={{ viewTransitionName: `v-${survey.id}` }}>
+          <img className="glow" src={fileUrl(survey.id, 'poster.webp')} alt="" />
           <Footage survey={survey} detections={d} frames={d?.frames || []} videoRef={video} focusRef={focusRef} onPlaying={setPlaying} />
           {view === 'road' && mapped && <Suspense fallback={<Skeleton className="cover" />}><Road3D survey={survey} detections={d} videoRef={video} focus={focus} onPick={pick} /></Suspense>}
         </div>
@@ -101,12 +109,14 @@ function Player({ survey, user, assistant }) {
             <button aria-pressed={view === 'road'} onClick={() => setView('road')} disabled={!mapped} title={d && !mapped ? 'Needs footage from a moving, forward-facing camera' : undefined}>Road in 3D</button>
           </div>
         </div>
+      </div>
+      <PotholeList survey={survey} canEdit={canEdit} focus={focus} onPick={pick} />
+      <div className="under">
         {mapped ? <RoadStrip survey={survey} detections={d} videoRef={video} focus={focus} onPick={pick} />
           : d ? <p className="note">There is no flat road photo for this survey. It needs a camera that moves forward with a clear view of the road ahead.</p>
             : <Skeleton className="strip-wait" />}
         {assistant && survey.id !== SAMPLE && <Assistant surveyId={survey.id} videoRef={video} onControl={control} />}
       </div>
-      <PotholeList survey={survey} canEdit={canEdit} focus={focus} onPick={pick} />
     </div>
   )
 }
@@ -117,7 +127,7 @@ export default function Survey({ id, user, assistant }) {
   if (q.isError) return <main className="page">{q.error.status === 404 ? <Empty title="This survey is gone" action={<Link to="/" className="btn">Go to surveys</Link>}>It was deleted, or it belongs to someone else.</Empty> : <Problem error={q.error} retry={q.refetch} />}</main>
   if (!s) return (
     <main className="page"><div className="head survey-head"><Skeleton width={280} height={40} /></div>
-      <div className="desk"><div className="viewer"><Skeleton aspectRatio="16/9" /><Skeleton height={48} /><Skeleton className="strip-wait" /></div><section className="holes"><Skeleton height={36} />{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={68} />)}</section></div></main>
+      <div className="desk"><div className="viewer"><Skeleton className="stage" /><Skeleton height={48} /></div><section className="holes"><Skeleton height={36} />{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} height={68} />)}</section><div className="under"><Skeleton className="strip-wait" /></div></div></main>
   )
   const canEdit = user && (user.role === 'admin' || (user.role === 'inspector' && s.owner?.id === user.id)), done = s.status === 'done'
   return (

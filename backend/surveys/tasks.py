@@ -60,6 +60,7 @@ def scan(self, pk):
             result = detector.scan(out / "video.mp4", out, on_start, on_frames, lambda: Survey.objects.filter(pk=pk).exists())
             if result is None:
                 return files.purge(pk)  # deleted while scanning
+            files.purge(pk, "thumbs")  # a second scan may find fewer
             for f in sorted(out.rglob("*")):
                 if f.is_file() and f.name != "video.mp4":
                     files.save(pk, str(f.relative_to(out)), f)

@@ -36,7 +36,7 @@ export default function Footage({ survey, detections, frames, videoRef, focusRef
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
       g.clearRect(0, 0, W, H)
       if (!frames.length || v.readyState < 2) { drawn = null; return }
-      g.font = '800 14px "Overpass Variable", sans-serif'
+      g.font = '800 14px "Sofia Sans Variable", sans-serif'
       const labels = []
       for (const [n, x1, y1, x2, y2] of frames[frameAt(frames, v.currentTime)][1]) {
         const area = (x2 - x1) * (y2 - y1), color = PAINT[severity ? severity[n] : severityOf(area)]
@@ -48,7 +48,7 @@ export default function Footage({ survey, detections, frames, videoRef, focusRef
         const w = g.measureText(n).width + 12, ty = Math.max(y - 24, 2)
         g.fillStyle = color
         g.beginPath(); g.roundRect(x, ty, w, 20, 5); g.fill()
-        g.fillStyle = color === PAINT.high ? '#fff' : '#1f2324'
+        g.fillStyle = '#1d0b14'
         g.fillText(n, x + 6, ty + 15)
       }
     }

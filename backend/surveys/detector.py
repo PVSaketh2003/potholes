@@ -220,7 +220,7 @@ def fill_gaps(frames, max_gap):
             last[box[0]] = (i, box)
 
 
-COLORS = {"high": (43, 58, 232), "medium": (10, 144, 245), "low": (255, 255, 255)}  # BGR marking paint
+COLORS = {"high": (141, 59, 255), "medium": (26, 194, 255), "low": (255, 255, 255)}  # BGR marking paint
 
 
 def render(video, target, data):

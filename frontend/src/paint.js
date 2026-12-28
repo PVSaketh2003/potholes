@@ -1,4 +1,4 @@
-export const PAINT = { high: '#e83a2b', medium: '#f5900a', low: '#ffffff' }
+export const PAINT = { high: '#ff3b8d', medium: '#ffc21a', low: '#ffffff' }
 export const severityOf = (area) => (area > 0.04 ? 'high' : area > 0.012 ? 'medium' : 'low')
 
 const rand = (seed) => { let s = seed * 9301 + 49297; return () => ((s = (s * 9301 + 49297) % 233280) / 233280) }

@@ -1,12 +1,14 @@
 import { Component, Suspense, lazy, useCallback, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
-import '@fontsource-variable/overpass'
+import '@fontsource-variable/sofia-sans'
+import '@fontsource-variable/sofia-sans-extra-condensed'
 import './styles.css'
 import { SAMPLE, api } from './api.js'
 import { connect, disconnect, useLive } from './live.js'
 import { Link, go, usePath } from './router.jsx'
 import { Empty, Skeleton, ToastProvider } from './ui.jsx'
+import Credit from './parts/Credit.jsx'
 import Welcome from './pages/Welcome.jsx'
 import Surveys from './pages/Surveys.jsx'
 import Survey from './pages/Survey.jsx'
@@ -38,10 +40,11 @@ function Shell({ user, children }) {
         {user && <nav>{nav.map(([to, label]) => <Link key={to} to={to} aria-current={path === to ? 'page' : undefined}>{label}</Link>)}</nav>}
         <div className="who">
           {user ? <><span className="name">{user.name}<small>{user.role}</small></span><button className="btn quiet" onClick={leave}>Sign out</button></>
-            : <Link to="/" className="btn">Sign in</Link>}
+            : <Link to="/#signin" className="btn">Sign in</Link>}
         </div>
       </header>
       {children}
+      <Credit />
     </>
   )
 }

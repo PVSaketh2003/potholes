@@ -18,7 +18,7 @@ test.afterEach(async ({ page }) => {
 test('the welcome page opens the sample', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await page.getByRole('link', { name: 'Open a sample survey' }).click()
+  await page.getByRole('link', { name: 'Explore a real road' }).click()
   await expect(page).toHaveURL(/\/sample$/)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 })
